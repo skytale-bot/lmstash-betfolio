@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="masthead">
+  <p class="kicker">Command center</p>
+  <h1>Market actions before build comfort.</h1>
+  <p class="lede">Sorted by neglected exposure, stale decisions, missing price evidence, and build budget pressure.</p>
+</section>
+
+<section class="action-list">
+  {% for item in items %}
+    <article class="action-row">
+      <div class="rank">{{ "%02d"|format(loop.index) }}</div>
+      <div class="action-main">
+        <a class="row-title" href="/bets/{{ item.bet.slug }}">{{ item.bet.name }}</a>
+        <p>{{ item.next_action }}</p>
+        <div class="chips">
+          <span>{{ item.bet.stage }}</span>
+          <span>{{ item.bet.primary_channel or "no channel" }}</span>
+          <span>{{ item.strongest_signal.weight if item.strongest_signal else "no signal" }}</span>
+        </div>
+      </div>
+      <div class="reason-stack">
+        {% for reason in item.reasons %}
+          <span>{{ reason }}</span>
+        {% endfor %}
+      </div>
+    </article>
+  {% else %}
+    <section class="empty">
+      <h2>No bets yet.</h2>
+      <p>Create one portfolio bet and force it through audience, price, exposure, and signal.</p>
+      <a class="button" href="/bets">Create bet</a>
+    </section>
+  {% endfor %}
+</section>
+{% endblock %}

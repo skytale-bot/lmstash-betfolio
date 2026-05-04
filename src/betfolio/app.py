@@ -1,0 +1,347 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from fastmcp import FastMCP
+from starlette.applications import Starlette
+from starlette.datastructures import FormData
+from starlette.requests import Request
+from starlette.responses import FileResponse, HTMLResponse, RedirectResponse
+from starlette.templating import Jinja2Templates
+
+from betfolio.config import Settings, load_settings
+from betfolio.db import Database
+from betfolio.domain import BetfolioError, BetfolioService, NotFoundError, ValidationError
+
+PACKAGE_DIR = Path(__file__).parent
+templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+
+
+def create_service(database_path: Path | str) -> BetfolioService:
+    db = Database(database_path)
+    db.bootstrap()
+    return BetfolioService(db)
+
+
+def create_mcp_server(service: BetfolioService) -> FastMCP:
+    mcp = FastMCP("Betfolio")
+
+    @mcp.resource("betfolio://today")
+    def today_resource() -> str:
+        """Read Betfolio's prioritized action queue."""
+        return json.dumps({"items": service.today()}, default=str)
+
+    @mcp.resource("betfolio://bets")
+    def bets_resource() -> str:
+        """Read all portfolio bets."""
+        return json.dumps({"bets": service.list_bets()}, default=str)
+
+    @mcp.resource("betfolio://bets/{slug}")
+    def bet_resource(slug: str) -> str:
+        """Read one bet with current evidence and gate status."""
+        return json.dumps(service.bet_context(slug), default=str)
+
+    @mcp.resource("betfolio://playbooks")
+    def playbooks_resource() -> str:
+        """Read default distribution playbooks."""
+        return json.dumps({"playbooks": service.list_playbooks()}, default=str)
+
+    @mcp.tool
+    def create_bet(name: str, slug: str | None = None) -> dict[str, Any]:
+        """Create a new portfolio bet."""
+        return _tool_result(lambda: service.create_bet(name=name, slug=slug), "Bet created.")
+
+    @mcp.tool
+    def update_bet(slug: str, fields: dict[str, Any]) -> dict[str, Any]:
+        """Update evidence fields for a bet."""
+        return _tool_result(lambda: service.update_bet(slug, **fields), "Bet updated.")
+
+    @mcp.tool
+    def advance_stage(slug: str, stage: str) -> dict[str, Any]:
+        """Advance a bet stage if gate requirements pass."""
+        return _tool_result(lambda: service.advance_stage(slug, stage), "Stage advanced.")
+
+    @mcp.tool
+    def log_exposure(
+        slug: str,
+        channel: str,
+        audience: str = "",
+        reference: str = "",
+        notes: str = "",
+        count: int = 1,
+    ) -> dict[str, Any]:
+        """Log a distribution exposure for a bet."""
+        return _tool_result(
+            lambda: service.log_exposure(
+                slug=slug,
+                channel=channel,
+                audience=audience,
+                reference=reference,
+                notes=notes,
+                count=count,
+            ),
+            "Exposure logged.",
+        )
+
+    @mcp.tool
+    def record_signal(
+        slug: str,
+        kind: str,
+        source: str = "",
+        notes: str = "",
+        value: str = "",
+        weight: str | None = None,
+    ) -> dict[str, Any]:
+        """Record user, revenue, or market signal for a bet."""
+        return _tool_result(
+            lambda: service.record_signal(
+                slug=slug,
+                kind=kind,
+                source=source,
+                notes=notes,
+                value=value,
+                weight=weight,
+            ),
+            "Signal recorded.",
+        )
+
+    @mcp.tool
+    def decide_bet(slug: str, decision_type: str, reason: str) -> dict[str, Any]:
+        """Record a portfolio decision for a bet."""
+        return _tool_result(
+            lambda: service.decide_bet(slug, decision_type, reason),
+            "Decision recorded.",
+        )
+
+    @mcp.prompt
+    def weekly_retro() -> str:
+        """Review distribution avoidance and stale portfolio decisions."""
+        return (
+            "Review Betfolio's today queue. Start with neglected marketing, then stale "
+            "signals, then decisions due. Ask what distribution action was avoided and "
+            "finish with one logged exposure target for each active bet."
+        )
+
+    @mcp.prompt
+    def launch_plan(slug: str) -> str:
+        """Create a launch plan for a specific bet."""
+        return (
+            f"Create a narrow launch plan for bet `{slug}`. Use the current audience, "
+            "price hypothesis, primary channel, and gate status. Prefer actions that "
+            "create direct replies, signups, preorders, or revenue."
+        )
+
+    @mcp.prompt
+    def pricing_review(slug: str) -> str:
+        """Review price evidence for a specific bet."""
+        return (
+            f"Review pricing for bet `{slug}`. Compare the price hypothesis against "
+            "exposures and signals. Recommend whether to keep, raise, lower, or test "
+            "a sharper offer."
+        )
+
+    return mcp
+
+
+def create_app(settings: Settings | None = None) -> Starlette:
+    settings = settings or load_settings()
+    service = create_service(settings.database_path)
+    mcp = create_mcp_server(service)
+
+    @mcp.custom_route("/", methods=["GET"])
+    async def root(request: Request) -> RedirectResponse:
+        return RedirectResponse("/today", status_code=303)
+
+    @mcp.custom_route("/today", methods=["GET"])
+    async def today(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request,
+            "today.html",
+            {"items": service.today(), "active": "today"},
+        )
+
+    @mcp.custom_route("/bets", methods=["GET"])
+    async def bets(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request,
+            "bets.html",
+            {
+                "stages": _group_by_stage(service.list_bets()),
+                "active": "bets",
+                "error": request.query_params.get("error"),
+            },
+        )
+
+    @mcp.custom_route("/bets", methods=["POST"])
+    async def create_bet_route(request: Request) -> RedirectResponse:
+        form = await request.form()
+        try:
+            bet = service.create_bet(name=str(form.get("name", "")), slug=str(form.get("slug", "")))
+        except ValidationError as exc:
+            return RedirectResponse(f"/bets?error={exc}", status_code=303)
+        return RedirectResponse(f"/bets/{bet['slug']}", status_code=303)
+
+    @mcp.custom_route("/bets/{slug}", methods=["GET"])
+    async def bet_detail(request: Request) -> HTMLResponse:
+        slug = request.path_params["slug"]
+        return _detail_response(request, service, slug)
+
+    @mcp.custom_route("/bets/{slug}/update", methods=["POST"])
+    async def update_bet_route(request: Request) -> HTMLResponse | RedirectResponse:
+        slug = request.path_params["slug"]
+        form = await request.form()
+        try:
+            service.update_bet(slug, **_bet_fields_from_form(form))
+        except BetfolioError as exc:
+            return _detail_response(request, service, slug, error=str(exc))
+        return RedirectResponse(f"/bets/{slug}", status_code=303)
+
+    @mcp.custom_route("/bets/{slug}/exposures", methods=["POST"])
+    async def exposure_route(request: Request) -> HTMLResponse | RedirectResponse:
+        slug = request.path_params["slug"]
+        form = await request.form()
+        try:
+            service.log_exposure(
+                slug=slug,
+                channel=str(form.get("channel", "")),
+                audience=str(form.get("audience", "")),
+                reference=str(form.get("reference", "")),
+                notes=str(form.get("notes", "")),
+                count=int(_form_text(form, "count") or "1"),
+            )
+        except BetfolioError as exc:
+            return _detail_response(request, service, slug, error=str(exc))
+        return RedirectResponse(f"/bets/{slug}", status_code=303)
+
+    @mcp.custom_route("/bets/{slug}/signals", methods=["POST"])
+    async def signal_route(request: Request) -> HTMLResponse | RedirectResponse:
+        slug = request.path_params["slug"]
+        form = await request.form()
+        try:
+            service.record_signal(
+                slug=slug,
+                kind=str(form.get("kind", "")),
+                source=str(form.get("source", "")),
+                notes=str(form.get("notes", "")),
+                value=str(form.get("value", "")),
+                weight=str(form.get("weight", "")) or None,
+            )
+        except BetfolioError as exc:
+            return _detail_response(request, service, slug, error=str(exc))
+        return RedirectResponse(f"/bets/{slug}", status_code=303)
+
+    @mcp.custom_route("/bets/{slug}/advance", methods=["POST"])
+    async def advance_route(request: Request) -> HTMLResponse | RedirectResponse:
+        slug = request.path_params["slug"]
+        form = await request.form()
+        try:
+            service.advance_stage(slug, str(form.get("stage", "")))
+        except ValidationError as exc:
+            missing = f" Missing: {', '.join(exc.missing)}" if exc.missing else ""
+            return _detail_response(request, service, slug, error=f"{exc}.{missing}")
+        except BetfolioError as exc:
+            return _detail_response(request, service, slug, error=str(exc))
+        return RedirectResponse(f"/bets/{slug}", status_code=303)
+
+    @mcp.custom_route("/bets/{slug}/decide", methods=["POST"])
+    async def decide_route(request: Request) -> HTMLResponse | RedirectResponse:
+        slug = request.path_params["slug"]
+        form = await request.form()
+        try:
+            service.decide_bet(
+                slug=slug,
+                decision_type=str(form.get("decision_type", "")),
+                reason=str(form.get("reason", "")),
+            )
+        except BetfolioError as exc:
+            return _detail_response(request, service, slug, error=str(exc))
+        return RedirectResponse(f"/bets/{slug}", status_code=303)
+
+    @mcp.custom_route("/static/styles.css", methods=["GET"])
+    async def styles(request: Request) -> FileResponse:
+        return FileResponse(PACKAGE_DIR / "static" / "styles.css", media_type="text/css")
+
+    app = mcp.http_app(path=settings.mcp_path)
+    app.state.betfolio_service = service
+    app.state.fastmcp = mcp
+    return app
+
+
+def _tool_result(operation: Callable[[], Any], message: str) -> dict[str, Any]:
+    try:
+        data = operation()
+    except ValidationError as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "missing": exc.missing,
+            "next_action": "Fill the missing evidence.",
+        }
+    except NotFoundError as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "missing": ["slug"],
+            "next_action": "Check the bet slug.",
+        }
+    return {"ok": True, "message": message, "data": data, "next_action": _next_action(data)}
+
+
+def _next_action(data: Any) -> str:
+    if isinstance(data, dict) and "bet" in data:
+        bet = data["bet"]
+    else:
+        bet = data
+    if isinstance(bet, dict):
+        return bet.get("next_marketing_action") or "Define the next marketing action."
+    return "Open /today and pick the next distribution action."
+
+
+def _group_by_stage(bets: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    stages = ["problem", "offer", "price", "exposure", "tiny-build", "launch", "signal", "decision"]
+    grouped: dict[str, list[dict[str, Any]]] = {stage: [] for stage in stages}
+    for bet in bets:
+        grouped.setdefault(bet["stage"], []).append(bet)
+    return grouped
+
+
+def _bet_fields_from_form(form: FormData) -> dict[str, Any]:
+    return {
+        "name": str(form.get("name", "")),
+        "audience": str(form.get("audience", "")),
+        "pain": str(form.get("pain", "")),
+        "price_hypothesis": str(form.get("price_hypothesis", "")),
+        "primary_channel": str(form.get("primary_channel", "")),
+        "next_marketing_action": str(form.get("next_marketing_action", "")),
+        "next_build_action": str(form.get("next_build_action", "")),
+        "build_budget": str(form.get("build_budget", "")),
+        "build_spent": str(form.get("build_spent", "")),
+        "visibility": str(form.get("visibility", "private")),
+    }
+
+
+def _form_text(form: FormData, key: str) -> str:
+    value = form.get(key, "")
+    return value if isinstance(value, str) else ""
+
+
+def _detail_response(
+    request: Request,
+    service: BetfolioService,
+    slug: str,
+    error: str | None = None,
+) -> HTMLResponse:
+    context = service.bet_context(slug)
+    return templates.TemplateResponse(
+        request,
+        "detail.html",
+        {
+            **context,
+            "playbooks": service.list_playbooks(),
+            "active": "bets",
+            "error": error,
+        },
+    )

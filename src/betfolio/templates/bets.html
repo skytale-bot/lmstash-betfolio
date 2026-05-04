@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="masthead split">
+  <div>
+    <p class="kicker">Portfolio board</p>
+    <h1>Experiments, not project progress.</h1>
+  </div>
+  <form class="new-bet" method="post" action="/bets">
+    <label>
+      Name
+      <input name="name" placeholder="Tiny SEO utility" required>
+    </label>
+    <label>
+      Slug
+      <input name="slug" placeholder="tiny-seo-utility">
+    </label>
+    <button type="submit">Create</button>
+  </form>
+</section>
+
+{% if error %}
+  <p class="notice">{{ error }}</p>
+{% endif %}
+
+<section class="board">
+  {% for stage, bets in stages.items() %}
+    <div class="lane">
+      <h2>{{ stage }}</h2>
+      {% for bet in bets %}
+        <a class="bet-card" href="/bets/{{ bet.slug }}">
+          <strong>{{ bet.name }}</strong>
+          <span>{{ bet.primary_channel or "channel missing" }}</span>
+          <span>Exposure: {{ bet.last_exposure_at or "none" }}</span>
+          <span>{{ bet.next_marketing_action or "define marketing action" }}</span>
+        </a>
+      {% else %}
+        <p class="lane-empty">No bets</p>
+      {% endfor %}
+    </div>
+  {% endfor %}
+</section>
+{% endblock %}

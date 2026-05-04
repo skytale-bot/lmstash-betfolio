@@ -1,0 +1,63 @@
+schema: spec-driven
+
+context: |
+  Product: Betfolio, an MCP-native Small Bets OS for solo founders managing a portfolio
+  of tiny app bets.
+
+  Product philosophy:
+  - Status means market evidence, not engineering progress.
+  - Distribution, price, audience, exposure, signal, and decision gates matter more than
+    feature completion percentages.
+  - ChatGPT/MCP should be the low-friction daily logging interface.
+  - The web UI should stay a compact command center, not a generic project tracker.
+
+  Current stack:
+  - Python package managed by uv.
+  - FastMCP is the primary app boundary and exposes the ChatGPT-compatible /mcp endpoint.
+  - Starlette serves the web UI and mounts the FastMCP HTTP app.
+  - SQLite is the first persistence layer.
+  - Jinja2 templates and plain CSS power the basic web UI.
+  - Tests use pytest, pytest-asyncio, Starlette TestClient, and FastMCP Client.
+  - Quality gate: ruff format --check, ruff check, mypy, pytest.
+
+  Current code shape:
+  - src/betfolio/domain.py owns shared domain services and validation.
+  - src/betfolio/db.py owns SQLite schema/bootstrap and default playbooks.
+  - src/betfolio/app.py owns FastMCP resources/tools/prompts plus web routes.
+  - src/betfolio/templates/ and src/betfolio/static/ own the server-rendered UI.
+  - README.md documents local run and ChatGPT connector setup.
+
+  Architecture constraints:
+  - Domain behavior must live in shared services, then be reused by both MCP tools and
+    web routes.
+  - Stage gates must be enforced server-side and return clear missing evidence.
+  - MCP outputs must be structured and avoid unnecessary private/internal data.
+  - Keep the first product single-user/local-first unless a proposal explicitly changes
+    the product scope.
+  - Prefer small, direct modules; keep files under roughly 500 LOC.
+
+rules:
+  proposal:
+    - Keep scope explicit; call out non-goals when public portfolio, graph view, auth,
+      billing, publishing, or advanced recommendations are deferred.
+    - List capability names in kebab-case and align them with spec directories.
+    - Preserve MCP-first framing unless the change explicitly revises architecture.
+
+  design:
+    - Explain how MCP tools/resources/prompts and web routes share domain services.
+    - State persistence and migration impact for schema changes.
+    - Include privacy and ChatGPT connector implications for MCP changes.
+    - Avoid proposing a separate SPA or multi-service split without explicit rationale.
+
+  specs:
+    - Use testable SHALL/MUST requirements with scenario headers at exactly four hashes.
+    - Cover both MCP behavior and web behavior when a capability touches shared domain
+      workflows.
+    - Include validation/error scenarios for stage gates and user-entered evidence.
+
+  tasks:
+    - Break work into small, verifiable tasks and include tests near the affected layer.
+    - Include docs updates whenever commands, runtime, setup, MCP connector behavior, or
+      user-facing workflows change.
+    - Include the full local gate: uv run ruff format --check ., uv run ruff check .,
+      uv run mypy src tests, and uv run pytest.

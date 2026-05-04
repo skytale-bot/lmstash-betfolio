@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="masthead">
+  <p class="kicker">{{ bet.stage }} / {{ bet.status }}</p>
+  <h1>{{ bet.name }}</h1>
+  <p class="lede">{{ bet.pain or "Pain not sharpened yet." }}</p>
+</section>
+
+{% if error %}
+  <p class="notice danger">{{ error }}</p>
+{% endif %}
+
+<section class="detail-grid">
+  <form class="panel evidence" method="post" action="/bets/{{ bet.slug }}/update">
+    <h2>Evidence</h2>
+    <label>Name <input name="name" value="{{ bet.name }}"></label>
+    <label>Audience <input name="audience" value="{{ bet.audience }}"></label>
+    <label>Pain <textarea name="pain">{{ bet.pain }}</textarea></label>
+    <label>Price hypothesis <input name="price_hypothesis" value="{{ bet.price_hypothesis }}"></label>
+    <label>Primary channel <input name="primary_channel" value="{{ bet.primary_channel }}"></label>
+    <label>Next marketing action <textarea name="next_marketing_action">{{ bet.next_marketing_action }}</textarea></label>
+    <label>Next build action <textarea name="next_build_action">{{ bet.next_build_action }}</textarea></label>
+    <div class="two">
+      <label>Build budget <input type="number" name="build_budget" value="{{ bet.build_budget or '' }}"></label>
+      <label>Build spent <input type="number" name="build_spent" value="{{ bet.build_spent }}"></label>
+    </div>
+    <label>Visibility
+      <select name="visibility">
+        {% for value in ["private", "teaser", "build-log", "public"] %}
+          <option value="{{ value }}" {% if bet.visibility == value %}selected{% endif %}>{{ value }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Save evidence</button>
+  </form>
+
+  <aside class="panel gate">
+    <h2>Tiny-build gate</h2>
+    {% if gate.ok %}
+      <p class="pass">Ready to build inside the cap.</p>
+    {% else %}
+      <p>Missing:</p>
+      <ul>
+        {% for item in gate.missing %}
+          <li>{{ item }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    <form method="post" action="/bets/{{ bet.slug }}/advance">
+      <label>Advance stage
+        <select name="stage">
+          {% for value in ["problem", "offer", "price", "exposure", "tiny-build", "launch", "signal", "decision"] %}
+            <option value="{{ value }}" {% if bet.stage == value %}selected{% endif %}>{{ value }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Advance</button>
+    </form>
+  </aside>
+
+  <form class="panel" method="post" action="/bets/{{ bet.slug }}/exposures">
+    <h2>Log exposure</h2>
+    <label>Channel <input name="channel" value="{{ bet.primary_channel }}" required></label>
+    <label>Audience <input name="audience" value="{{ bet.audience }}"></label>
+    <label>Reference <input name="reference" placeholder="URL or note"></label>
+    <label>Count <input type="number" name="count" value="1"></label>
+    <label>Notes <textarea name="notes"></textarea></label>
+    <button type="submit">Log exposure</button>
+  </form>
+
+  <form class="panel" method="post" action="/bets/{{ bet.slug }}/signals">
+    <h2>Record signal</h2>
+    <label>Kind <input name="kind" placeholder="signup, preorder, revenue" required></label>
+    <label>Weight
+      <select name="weight">
+        <option value="">auto</option>
+        <option value="low">low</option>
+        <option value="medium">medium</option>
+        <option value="high">high</option>
+      </select>
+    </label>
+    <label>Source <input name="source"></label>
+    <label>Value <input name="value"></label>
+    <label>Notes <textarea name="notes"></textarea></label>
+    <button type="submit">Record signal</button>
+  </form>
+
+  <form class="panel" method="post" action="/bets/{{ bet.slug }}/decide">
+    <h2>Decision</h2>
+    <label>Type
+      <select name="decision_type">
+        {% for value in ["kill", "park", "iterate", "double-down", "turn-public", "merge-into-ecosystem"] %}
+          <option value="{{ value }}">{{ value }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Reason <textarea name="reason" required></textarea></label>
+    <button type="submit">Record decision</button>
+  </form>
+
+  <section class="panel activity">
+    <h2>Recent activity</h2>
+    <h3>Exposures</h3>
+    {% for exposure in exposures %}
+      <p><strong>{{ exposure.channel }}</strong> {{ exposure.count }} / {{ exposure.occurred_at }}</p>
+    {% else %}
+      <p>No exposure yet.</p>
+    {% endfor %}
+    <h3>Signals</h3>
+    {% for signal in signals %}
+      <p><strong>{{ signal.kind }}</strong> {{ signal.weight }} / {{ signal.occurred_at }}</p>
+    {% else %}
+      <p>No signal yet.</p>
+    {% endfor %}
+    <h3>Playbooks</h3>
+    {% for playbook in playbooks %}
+      <p><strong>{{ playbook.name }}</strong> {{ playbook.channel_tags|join(", ") }}</p>
+    {% endfor %}
+  </section>
+</section>
+{% endblock %}
