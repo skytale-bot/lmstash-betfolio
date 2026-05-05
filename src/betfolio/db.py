@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS bets (
 CREATE TABLE IF NOT EXISTS exposures (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
+    hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
     channel TEXT NOT NULL,
     audience TEXT NOT NULL DEFAULT '',
     reference TEXT NOT NULL DEFAULT '',
@@ -42,6 +43,7 @@ CREATE TABLE IF NOT EXISTS exposures (
 CREATE TABLE IF NOT EXISTS signals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
+    hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
     kind TEXT NOT NULL,
     weight TEXT NOT NULL,
     source TEXT NOT NULL DEFAULT '',
@@ -58,6 +60,24 @@ CREATE TABLE IF NOT EXISTS decisions (
     decided_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS hypotheses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    audience TEXT NOT NULL DEFAULT '',
+    pain TEXT NOT NULL DEFAULT '',
+    price_hypothesis TEXT NOT NULL DEFAULT '',
+    primary_channel TEXT NOT NULL DEFAULT '',
+    next_marketing_action TEXT NOT NULL DEFAULT '',
+    next_build_action TEXT NOT NULL DEFAULT '',
+    pivot_reason TEXT NOT NULL DEFAULT '',
+    outcome TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    archived_at TEXT,
+    UNIQUE (bet_id, version)
+);
+
 CREATE TABLE IF NOT EXISTS playbooks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
@@ -65,6 +85,39 @@ CREATE TABLE IF NOT EXISTS playbooks (
     audience_tags TEXT NOT NULL DEFAULT '[]',
     steps TEXT NOT NULL DEFAULT '[]',
     is_default INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS tags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('audience', 'channel')),
+    slug TEXT NOT NULL,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (kind, slug)
+);
+
+CREATE TABLE IF NOT EXISTS hypothesis_tags (
+    hypothesis_id INTEGER NOT NULL REFERENCES hypotheses(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (hypothesis_id, tag_id)
+);
+
+CREATE TABLE IF NOT EXISTS exposure_tags (
+    exposure_id INTEGER NOT NULL REFERENCES exposures(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (exposure_id, tag_id)
+);
+
+CREATE TABLE IF NOT EXISTS signal_tags (
+    signal_id INTEGER NOT NULL REFERENCES signals(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (signal_id, tag_id)
+);
+
+CREATE TABLE IF NOT EXISTS playbook_tags (
+    playbook_id INTEGER NOT NULL REFERENCES playbooks(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (playbook_id, tag_id)
 );
 """
 
@@ -120,7 +173,26 @@ class Database:
     def bootstrap(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            self._migrate_schema(conn)
             self._seed_playbooks(conn)
+            self._seed_playbook_taxonomy(conn)
+            self._backfill_hypotheses(conn)
+            self._backfill_ledger_hypotheses(conn)
+
+    def _migrate_schema(self, conn: sqlite3.Connection) -> None:
+        self._add_column_if_missing(conn, "exposures", "hypothesis_id", "INTEGER")
+        self._add_column_if_missing(conn, "signals", "hypothesis_id", "INTEGER")
+
+    def _add_column_if_missing(
+        self,
+        conn: sqlite3.Connection,
+        table: str,
+        column: str,
+        definition: str,
+    ) -> None:
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     def _seed_playbooks(self, conn: sqlite3.Connection) -> None:
         for playbook in DEFAULT_PLAYBOOKS:
@@ -138,8 +210,90 @@ class Database:
                 ),
             )
 
+    def _seed_playbook_taxonomy(self, conn: sqlite3.Connection) -> None:
+        for playbook in DEFAULT_PLAYBOOKS:
+            playbook_row = conn.execute(
+                "SELECT id FROM playbooks WHERE name = ?",
+                (playbook["name"],),
+            ).fetchone()
+            if playbook_row is None:
+                continue
+            for kind, key in (("audience", "audience_tags"), ("channel", "channel_tags")):
+                for label in playbook[key]:
+                    tag_id = self._upsert_seed_tag(conn, kind, label)
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO playbook_tags (playbook_id, tag_id)
+                        VALUES (?, ?)
+                        """,
+                        (playbook_row["id"], tag_id),
+                    )
+
+    def _upsert_seed_tag(self, conn: sqlite3.Connection, kind: str, label: str) -> int:
+        slug = _tag_slug(label)
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO tags (kind, slug, name)
+            VALUES (?, ?, ?)
+            """,
+            (kind, slug, label.strip()),
+        )
+        row = conn.execute(
+            "SELECT id FROM tags WHERE kind = ? AND slug = ?",
+            (kind, slug),
+        ).fetchone()
+        if row is None:
+            raise RuntimeError("Failed to seed taxonomy tag.")
+        return int(row["id"])
+
+    def _backfill_hypotheses(self, conn: sqlite3.Connection) -> None:
+        conn.execute(
+            """
+            INSERT INTO hypotheses (
+                bet_id, version, status, audience, pain, price_hypothesis,
+                primary_channel, next_marketing_action, next_build_action, created_at
+            )
+            SELECT
+                bets.id,
+                1,
+                'active',
+                bets.audience,
+                bets.pain,
+                bets.price_hypothesis,
+                bets.primary_channel,
+                bets.next_marketing_action,
+                bets.next_build_action,
+                bets.created_at
+            FROM bets
+            WHERE NOT EXISTS (
+                SELECT 1 FROM hypotheses WHERE hypotheses.bet_id = bets.id
+            )
+            """
+        )
+
+    def _backfill_ledger_hypotheses(self, conn: sqlite3.Connection) -> None:
+        for table in ("exposures", "signals"):
+            conn.execute(
+                f"""
+                UPDATE {table}
+                SET hypothesis_id = (
+                    SELECT hypotheses.id
+                    FROM hypotheses
+                    WHERE hypotheses.bet_id = {table}.bet_id
+                    ORDER BY hypotheses.version ASC
+                    LIMIT 1
+                )
+                WHERE hypothesis_id IS NULL
+                """
+            )
+
 
 def row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
     if row is None:
         return None
     return dict(row)
+
+
+def _tag_slug(value: str) -> str:
+    slug = "-".join(value.strip().lower().split())
+    return "".join(character for character in slug if character.isalnum() or character == "-")

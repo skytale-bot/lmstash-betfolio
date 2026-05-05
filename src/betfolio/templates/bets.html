@@ -33,6 +33,13 @@
           <span>{{ bet.primary_channel or "channel missing" }}</span>
           <span>Exposure: {{ bet.last_exposure_at or "none" }}</span>
           <span>{{ bet.next_marketing_action or "define marketing action" }}</span>
+          {% if bet.tags %}
+            <span class="chips mini-chips">
+              {% for tag in bet.tags %}
+                <span class="tag-chip">#{{ tag.slug }}</span>
+              {% endfor %}
+            </span>
+          {% endif %}
         </a>
       {% else %}
         <p class="lane-empty">No bets</p>

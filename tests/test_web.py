@@ -61,6 +61,127 @@ def test_detail_logs_exposure_and_signal(web_app):
     assert "revenue" in detail.text
 
 
+def test_detail_edits_and_displays_tags(web_app):
+    client = TestClient(web_app)
+    client.post("/bets", data={"name": "Tagged Web", "slug": ""})
+
+    response = client.post(
+        "/bets/tagged-web/update",
+        data={
+            "name": "Tagged Web",
+            "audience": "solo founders",
+            "audience_tags": "Solo Founders, Indie Hackers",
+            "pain": "launching quietly",
+            "price_hypothesis": "$19/mo",
+            "primary_channel": "seo",
+            "channel_tags": "SEO",
+            "next_marketing_action": "Publish comparison page",
+            "next_build_action": "",
+            "build_budget": "",
+            "build_spent": "0",
+            "visibility": "private",
+        },
+        follow_redirects=False,
+    )
+    detail = client.get("/bets/tagged-web")
+    board = client.get("/bets")
+    today = client.get("/today")
+
+    assert response.status_code == 303
+    assert "#solo-founders" in detail.text
+    assert "#indie-hackers" in board.text
+    assert "#seo" in today.text
+
+
+def test_detail_logs_tagged_exposure_and_signal(web_app):
+    client = TestClient(web_app)
+    client.post("/bets", data={"name": "Tagged Activity", "slug": ""})
+
+    client.post(
+        "/bets/tagged-activity/exposures",
+        data={
+            "channel": "reddit",
+            "audience": "",
+            "audience_tags": "Indie Hackers",
+            "channel_tags": "Reddit",
+            "reference": "",
+            "notes": "",
+            "count": "2",
+        },
+    )
+    client.post(
+        "/bets/tagged-activity/signals",
+        data={
+            "kind": "signup",
+            "source": "",
+            "notes": "",
+            "value": "",
+            "weight": "",
+            "audience_tags": "Indie Hackers",
+            "channel_tags": "Reddit",
+        },
+    )
+    detail = client.get("/bets/tagged-activity")
+
+    assert "#indie-hackers" in detail.text
+    assert "#reddit" in detail.text
+
+
+def test_detail_pivots_and_shows_history(web_app):
+    client = TestClient(web_app)
+    client.post("/bets", data={"name": "Pivot Web", "slug": ""})
+
+    response = client.post(
+        "/bets/pivot-web/pivot",
+        data={
+            "pivot_reason": "Sharper buyer found",
+            "outcome": "Original audience was noisy",
+            "audience": "micro SaaS founders",
+            "audience_tags": "Micro SaaS",
+            "pain": "launching quietly",
+            "price_hypothesis": "$19/mo",
+            "primary_channel": "seo",
+            "channel_tags": "SEO",
+            "next_marketing_action": "Publish comparison page",
+            "next_build_action": "",
+        },
+        follow_redirects=False,
+    )
+    detail = client.get("/bets/pivot-web")
+
+    assert response.status_code == 303
+    assert "hypothesis 2" in detail.text
+    assert "Sharper buyer found" in detail.text
+    assert "micro SaaS founders" in detail.text
+    assert "#micro-saas" in detail.text
+
+
+def test_detail_invalid_pivot_preserves_entered_data(web_app):
+    client = TestClient(web_app)
+    client.post("/bets", data={"name": "Invalid Web Pivot", "slug": ""})
+
+    response = client.post(
+        "/bets/invalid-web-pivot/pivot",
+        data={
+            "pivot_reason": "",
+            "outcome": "Typed outcome",
+            "audience": "typed audience",
+            "audience_tags": "typed tag",
+            "pain": "",
+            "price_hypothesis": "",
+            "primary_channel": "",
+            "channel_tags": "",
+            "next_marketing_action": "",
+            "next_build_action": "",
+        },
+    )
+
+    assert response.status_code == 200
+    assert "Pivot reason is required" in response.text
+    assert "typed audience" in response.text
+    assert "typed tag" in response.text
+
+
 def test_today_prioritizes_neglected_marketing(web_app):
     client = TestClient(web_app)
     client.post("/bets", data={"name": "Exposed Bet", "slug": ""})

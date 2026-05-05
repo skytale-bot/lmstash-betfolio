@@ -14,12 +14,18 @@ async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
         resources = await client.list_resources()
         templates = await client.list_resource_templates()
 
-    assert {tool.name for tool in tools} >= {"create_bet", "log_exposure", "advance_stage"}
+    assert {tool.name for tool in tools} >= {
+        "create_bet",
+        "log_exposure",
+        "advance_stage",
+        "set_hypothesis_tags",
+    }
     assert {prompt.name for prompt in prompts} >= {"weekly_retro", "launch_plan", "pricing_review"}
     assert {str(resource.uri) for resource in resources} >= {
         "betfolio://today",
         "betfolio://bets",
         "betfolio://playbooks",
+        "betfolio://tags",
     }
     assert {str(template.uriTemplate) for template in templates} >= {"betfolio://bets/{slug}"}
 
@@ -34,9 +40,45 @@ async def test_mcp_tools_return_structured_success_and_validation_error(mcp_serv
         )
 
     assert created.data["ok"] is True
-    assert created.data["data"]["slug"] == "mcp-bet"
+    assert created.data["data"]["bet"]["slug"] == "mcp-bet"
+    assert created.data["data"]["active_hypothesis"]["version"] == 1
     assert blocked.data["ok"] is False
     assert "price_hypothesis" in blocked.data["missing"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_pivot_tool_and_resource_include_hypotheses(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "Pivot MCP"})
+        pivot = await client.call_tool(
+            "pivot_bet",
+            {
+                "slug": "pivot-mcp",
+                "pivot_reason": "Narrowing the ICP",
+                "outcome": "First ICP was too broad",
+                "fields": {"audience": "micro SaaS founders"},
+            },
+        )
+        resource = await client.read_resource("betfolio://bets/pivot-mcp")
+
+    payload = json.loads(resource[0].text)
+    assert pivot.data["ok"] is True
+    assert pivot.data["data"]["active_hypothesis"]["version"] == 2
+    assert payload["active_hypothesis"]["version"] == 2
+    assert len(payload["hypotheses"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_mcp_pivot_validation_error(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "Bad Pivot"})
+        result = await client.call_tool(
+            "pivot_bet",
+            {"slug": "bad-pivot", "pivot_reason": "", "fields": {"audience": "founders"}},
+        )
+
+    assert result.data["ok"] is False
+    assert "pivot_reason" in result.data["missing"]
 
 
 @pytest.mark.asyncio
@@ -48,6 +90,65 @@ async def test_mcp_today_resource_includes_prioritized_context(mcp_server):
     payload = json.loads(resource[0].text)
     assert payload["items"][0]["bet"]["slug"] == "needs-marketing"
     assert payload["items"][0]["next_action"] == "Define the next marketing action"
+
+
+@pytest.mark.asyncio
+async def test_mcp_tags_resource_and_hypothesis_tool(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "Tagged MCP"})
+        result = await client.call_tool(
+            "set_hypothesis_tags",
+            {
+                "slug": "tagged-mcp",
+                "audience_tags": ["Solo Founders"],
+                "channel_tags": ["SEO"],
+            },
+        )
+        resource = await client.read_resource("betfolio://tags")
+        bet_resource = await client.read_resource("betfolio://bets/tagged-mcp")
+
+    taxonomy = json.loads(resource[0].text)
+    bet_payload = json.loads(bet_resource[0].text)
+    assert result.data["ok"] is True
+    assert {tag["slug"] for tag in result.data["data"]["tags"]} == {"solo-founders", "seo"}
+    assert any(tag["slug"] == "solo-founders" for tag in taxonomy["tags"]["audience"])
+    assert "id" not in bet_payload["active_hypothesis"]["tags"][0]
+
+
+@pytest.mark.asyncio
+async def test_mcp_tag_validation_and_tagged_ledger_tools(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "Tagged Ledger MCP"})
+        invalid = await client.call_tool("create_tag", {"kind": "topic", "name": "bad"})
+        exposure = await client.call_tool(
+            "log_exposure",
+            {
+                "slug": "tagged-ledger-mcp",
+                "channel": "reddit",
+                "audience_tags": ["Indie Hackers"],
+                "channel_tags": ["Reddit"],
+            },
+        )
+        signal = await client.call_tool(
+            "record_signal",
+            {
+                "slug": "tagged-ledger-mcp",
+                "kind": "signup",
+                "audience_tags": ["Indie Hackers"],
+                "channel_tags": ["Reddit"],
+            },
+        )
+
+    assert invalid.data["ok"] is False
+    assert "tag_kind" in invalid.data["missing"]
+    assert {tag["slug"] for tag in exposure.data["data"]["exposure"]["tags"]} == {
+        "indie-hackers",
+        "reddit",
+    }
+    assert {tag["slug"] for tag in signal.data["data"]["signal"]["tags"]} == {
+        "indie-hackers",
+        "reddit",
+    }
 
 
 @pytest.mark.asyncio

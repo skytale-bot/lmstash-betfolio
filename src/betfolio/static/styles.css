@@ -153,12 +153,22 @@ h1 {
   gap: 8px;
 }
 
+.mini-chips {
+  gap: 6px;
+  margin-top: 4px;
+}
+
 .chips span,
 .reason-stack span {
   border: 1px solid var(--line);
   padding: 6px 9px;
   background: var(--paper);
   font-size: 0.9rem;
+}
+
+.chips .tag-chip {
+  border-color: color-mix(in oklch, var(--accent-2) 48%, var(--line));
+  color: var(--accent-2);
 }
 
 .board {
@@ -284,6 +294,37 @@ button,
 .pass {
   color: var(--accent-2);
   font-weight: 800;
+}
+
+.hypothesis-meta {
+  margin-top: -8px;
+  font-size: 0.92rem;
+}
+
+.hypothesis-chips {
+  margin-bottom: 24px;
+}
+
+.pivot-panel {
+  border-color: var(--accent);
+}
+
+.history-list {
+  display: grid;
+  gap: 10px;
+}
+
+.history-item {
+  border-left: 4px solid var(--line);
+  padding: 10px 0 10px 14px;
+}
+
+.history-item p {
+  margin: 6px 0 0;
+}
+
+.active-history {
+  border-color: var(--accent-2);
 }
 
 .empty {

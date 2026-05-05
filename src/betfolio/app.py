@@ -49,15 +49,26 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
         """Read default distribution playbooks."""
         return json.dumps({"playbooks": service.list_playbooks()}, default=str)
 
+    @mcp.resource("betfolio://tags")
+    def tags_resource() -> str:
+        """Read reusable audience and channel taxonomy tags."""
+        return json.dumps({"tags": service.taxonomy()}, default=str)
+
     @mcp.tool
     def create_bet(name: str, slug: str | None = None) -> dict[str, Any]:
         """Create a new portfolio bet."""
-        return _tool_result(lambda: service.create_bet(name=name, slug=slug), "Bet created.")
+        return _tool_result(
+            lambda: _with_active_hypothesis(service, service.create_bet(name=name, slug=slug)),
+            "Bet created.",
+        )
 
     @mcp.tool
     def update_bet(slug: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Update evidence fields for a bet."""
-        return _tool_result(lambda: service.update_bet(slug, **fields), "Bet updated.")
+        return _tool_result(
+            lambda: _with_active_hypothesis(service, service.update_bet(slug, **fields)),
+            "Bet updated.",
+        )
 
     @mcp.tool
     def advance_stage(slug: str, stage: str) -> dict[str, Any]:
@@ -72,6 +83,8 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
         reference: str = "",
         notes: str = "",
         count: int = 1,
+        audience_tags: list[str] | None = None,
+        channel_tags: list[str] | None = None,
     ) -> dict[str, Any]:
         """Log a distribution exposure for a bet."""
         return _tool_result(
@@ -82,6 +95,8 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
                 reference=reference,
                 notes=notes,
                 count=count,
+                audience_tags=audience_tags,
+                channel_tags=channel_tags,
             ),
             "Exposure logged.",
         )
@@ -94,6 +109,8 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
         notes: str = "",
         value: str = "",
         weight: str | None = None,
+        audience_tags: list[str] | None = None,
+        channel_tags: list[str] | None = None,
     ) -> dict[str, Any]:
         """Record user, revenue, or market signal for a bet."""
         return _tool_result(
@@ -104,8 +121,56 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
                 notes=notes,
                 value=value,
                 weight=weight,
+                audience_tags=audience_tags,
+                channel_tags=channel_tags,
             ),
             "Signal recorded.",
+        )
+
+    @mcp.tool
+    def create_tag(kind: str, name: str) -> dict[str, Any]:
+        """Create or reuse one audience or channel taxonomy tag."""
+        return _tool_result(lambda: service.create_tag(kind, name), "Tag ready.")
+
+    @mcp.tool
+    def set_hypothesis_tags(
+        slug: str,
+        audience_tags: list[str] | None = None,
+        channel_tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Replace audience/channel tags on the active hypothesis."""
+        return _tool_result(
+            lambda: service.set_hypothesis_tags(
+                slug=slug,
+                audience_tags=audience_tags,
+                channel_tags=channel_tags,
+            ),
+            "Hypothesis tags updated.",
+        )
+
+    @mcp.tool
+    def pivot_bet(
+        slug: str,
+        pivot_reason: str,
+        outcome: str = "",
+        fields: dict[str, Any] | None = None,
+        audience_tags: list[str] | None = None,
+        channel_tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Archive the active hypothesis and start a new one."""
+        pivot_fields = fields.copy() if fields else {}
+        if audience_tags is not None:
+            pivot_fields["audience_tags"] = audience_tags
+        if channel_tags is not None:
+            pivot_fields["channel_tags"] = channel_tags
+        return _tool_result(
+            lambda: service.pivot_bet(
+                slug=slug,
+                pivot_reason=pivot_reason,
+                outcome=outcome,
+                **pivot_fields,
+            ),
+            "Bet pivoted.",
         )
 
     @mcp.tool
@@ -194,7 +259,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         slug = request.path_params["slug"]
         form = await request.form()
         try:
-            service.update_bet(slug, **_bet_fields_from_form(form))
+            service.update_bet(slug, **_bet_fields_from_form(form), **_tag_fields_from_form(form))
         except BetfolioError as exc:
             return _detail_response(request, service, slug, error=str(exc))
         return RedirectResponse(f"/bets/{slug}", status_code=303)
@@ -211,6 +276,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
                 reference=str(form.get("reference", "")),
                 notes=str(form.get("notes", "")),
                 count=int(_form_text(form, "count") or "1"),
+                **_tag_fields_from_form(form),
             )
         except BetfolioError as exc:
             return _detail_response(request, service, slug, error=str(exc))
@@ -228,6 +294,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
                 notes=str(form.get("notes", "")),
                 value=str(form.get("value", "")),
                 weight=str(form.get("weight", "")) or None,
+                **_tag_fields_from_form(form),
             )
         except BetfolioError as exc:
             return _detail_response(request, service, slug, error=str(exc))
@@ -242,6 +309,35 @@ def create_app(settings: Settings | None = None) -> Starlette:
         except ValidationError as exc:
             missing = f" Missing: {', '.join(exc.missing)}" if exc.missing else ""
             return _detail_response(request, service, slug, error=f"{exc}.{missing}")
+        except BetfolioError as exc:
+            return _detail_response(request, service, slug, error=str(exc))
+        return RedirectResponse(f"/bets/{slug}", status_code=303)
+
+    @mcp.custom_route("/bets/{slug}/pivot", methods=["POST"])
+    async def pivot_route(request: Request) -> HTMLResponse | RedirectResponse:
+        slug = request.path_params["slug"]
+        form = await request.form()
+        fields = {**_hypothesis_fields_from_form(form), **_tag_fields_from_form(form)}
+        try:
+            service.pivot_bet(
+                slug=slug,
+                pivot_reason=str(form.get("pivot_reason", "")),
+                outcome=str(form.get("outcome", "")),
+                **fields,
+            )
+        except ValidationError as exc:
+            missing = f" Missing: {', '.join(exc.missing)}" if exc.missing else ""
+            return _detail_response(
+                request,
+                service,
+                slug,
+                error=f"{exc}.{missing}",
+                pivot_form={
+                    **fields,
+                    "pivot_reason": form.get("pivot_reason", ""),
+                    "outcome": form.get("outcome", ""),
+                },
+            )
         except BetfolioError as exc:
             return _detail_response(request, service, slug, error=str(exc))
         return RedirectResponse(f"/bets/{slug}", status_code=303)
@@ -300,6 +396,16 @@ def _next_action(data: Any) -> str:
     return "Open /today and pick the next distribution action."
 
 
+def _with_active_hypothesis(
+    service: BetfolioService,
+    bet: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "bet": bet,
+        "active_hypothesis": service.get_active_hypothesis(bet["slug"]),
+    }
+
+
 def _group_by_stage(bets: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     stages = ["problem", "offer", "price", "exposure", "tiny-build", "launch", "signal", "decision"]
     grouped: dict[str, list[dict[str, Any]]] = {stage: [] for stage in stages}
@@ -323,6 +429,24 @@ def _bet_fields_from_form(form: FormData) -> dict[str, Any]:
     }
 
 
+def _hypothesis_fields_from_form(form: FormData) -> dict[str, Any]:
+    return {
+        "audience": str(form.get("audience", "")),
+        "pain": str(form.get("pain", "")),
+        "price_hypothesis": str(form.get("price_hypothesis", "")),
+        "primary_channel": str(form.get("primary_channel", "")),
+        "next_marketing_action": str(form.get("next_marketing_action", "")),
+        "next_build_action": str(form.get("next_build_action", "")),
+    }
+
+
+def _tag_fields_from_form(form: FormData) -> dict[str, Any]:
+    return {
+        "audience_tags": str(form.get("audience_tags", "")),
+        "channel_tags": str(form.get("channel_tags", "")),
+    }
+
+
 def _form_text(form: FormData, key: str) -> str:
     value = form.get(key, "")
     return value if isinstance(value, str) else ""
@@ -333,6 +457,7 @@ def _detail_response(
     service: BetfolioService,
     slug: str,
     error: str | None = None,
+    pivot_form: dict[str, Any] | None = None,
 ) -> HTMLResponse:
     context = service.bet_context(slug)
     return templates.TemplateResponse(
@@ -343,5 +468,6 @@ def _detail_response(
             "playbooks": service.list_playbooks(),
             "active": "bets",
             "error": error,
+            "pivot_form": pivot_form or {},
         },
     )

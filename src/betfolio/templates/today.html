@@ -18,6 +18,9 @@
           <span>{{ item.bet.stage }}</span>
           <span>{{ item.bet.primary_channel or "no channel" }}</span>
           <span>{{ item.strongest_signal.weight if item.strongest_signal else "no signal" }}</span>
+          {% for tag in item.tags %}
+            <span class="tag-chip">#{{ tag.slug }}</span>
+          {% endfor %}
         </div>
       </div>
       <div class="reason-stack">

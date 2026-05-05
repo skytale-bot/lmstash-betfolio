@@ -25,9 +25,35 @@ Example connector URL:
 https://example-tunnel.ngrok.app/mcp
 ```
 
+## Pivot Workflow
+
+Each bet has one active hypothesis. Editing evidence refines the current hypothesis.
+Use a pivot when audience, pain, price, or channel changes enough that the old
+assumption should become history.
+
+Pivoting a bet:
+
+- archives the current hypothesis with a reason and optional outcome
+- creates the next active hypothesis version
+- keeps old exposure/signal entries attached to the archived hypothesis
+- starts new exposure/signal tracking against the active hypothesis
+
+## Taxonomy Tags
+
+Audience and channel tags make bets comparable across the portfolio while keeping
+the free-text audience and channel fields available for sharper notes.
+
+- enter tags as comma-separated values, for example `solo founders, indie hackers`
+- tags are normalized to reusable slugs such as `solo-founders`
+- active hypothesis tags show on `/today`, `/bets`, and bet detail
+- exposure and signal forms can carry event-specific tags
+- MCP exposes tags through `betfolio://tags` and the `set_hypothesis_tags` tool
+
 ## Useful Commands
 
 ```bash
 uv run pytest
 uv run ruff check .
+uv run ruff format --check .
+uv run mypy src tests
 ```

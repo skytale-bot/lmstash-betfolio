@@ -2,9 +2,9 @@
 
 {% block content %}
 <section class="masthead">
-  <p class="kicker">{{ bet.stage }} / {{ bet.status }}</p>
+  <p class="kicker">{{ bet.stage }} / {{ bet.status }} / hypothesis {{ active_hypothesis.version }}</p>
   <h1>{{ bet.name }}</h1>
-  <p class="lede">{{ bet.pain or "Pain not sharpened yet." }}</p>
+  <p class="lede">{{ active_hypothesis.pain or "Pain not sharpened yet." }}</p>
 </section>
 
 {% if error %}
@@ -15,12 +15,14 @@
   <form class="panel evidence" method="post" action="/bets/{{ bet.slug }}/update">
     <h2>Evidence</h2>
     <label>Name <input name="name" value="{{ bet.name }}"></label>
-    <label>Audience <input name="audience" value="{{ bet.audience }}"></label>
-    <label>Pain <textarea name="pain">{{ bet.pain }}</textarea></label>
-    <label>Price hypothesis <input name="price_hypothesis" value="{{ bet.price_hypothesis }}"></label>
-    <label>Primary channel <input name="primary_channel" value="{{ bet.primary_channel }}"></label>
-    <label>Next marketing action <textarea name="next_marketing_action">{{ bet.next_marketing_action }}</textarea></label>
-    <label>Next build action <textarea name="next_build_action">{{ bet.next_build_action }}</textarea></label>
+    <label>Audience <input name="audience" value="{{ active_hypothesis.audience }}"></label>
+    <label>Audience tags <input name="audience_tags" value="{{ active_hypothesis.audience_tags|map(attribute='name')|join(', ') }}" placeholder="solo founders, b2b SaaS"></label>
+    <label>Pain <textarea name="pain">{{ active_hypothesis.pain }}</textarea></label>
+    <label>Price hypothesis <input name="price_hypothesis" value="{{ active_hypothesis.price_hypothesis }}"></label>
+    <label>Primary channel <input name="primary_channel" value="{{ active_hypothesis.primary_channel }}"></label>
+    <label>Channel tags <input name="channel_tags" value="{{ active_hypothesis.channel_tags|map(attribute='name')|join(', ') }}" placeholder="seo, direct outreach"></label>
+    <label>Next marketing action <textarea name="next_marketing_action">{{ active_hypothesis.next_marketing_action }}</textarea></label>
+    <label>Next build action <textarea name="next_build_action">{{ active_hypothesis.next_build_action }}</textarea></label>
     <div class="two">
       <label>Build budget <input type="number" name="build_budget" value="{{ bet.build_budget or '' }}"></label>
       <label>Build spent <input type="number" name="build_spent" value="{{ bet.build_spent }}"></label>
@@ -36,6 +38,17 @@
   </form>
 
   <aside class="panel gate">
+    <h2>Hypothesis {{ active_hypothesis.version }}</h2>
+    <p class="hypothesis-meta">Active since {{ active_hypothesis.created_at }}</p>
+    <div class="chips hypothesis-chips">
+      <span>{{ active_hypothesis.audience or "audience missing" }}</span>
+      <span>{{ active_hypothesis.primary_channel or "channel missing" }}</span>
+      <span>{{ active_hypothesis.price_hypothesis or "price missing" }}</span>
+      {% for tag in active_hypothesis.tags %}
+        <span class="tag-chip">#{{ tag.slug }}</span>
+      {% endfor %}
+    </div>
+
     <h2>Tiny-build gate</h2>
     {% if gate.ok %}
       <p class="pass">Ready to build inside the cap.</p>
@@ -62,12 +75,29 @@
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/exposures">
     <h2>Log exposure</h2>
-    <label>Channel <input name="channel" value="{{ bet.primary_channel }}" required></label>
-    <label>Audience <input name="audience" value="{{ bet.audience }}"></label>
+    <label>Channel <input name="channel" value="{{ active_hypothesis.primary_channel }}" required></label>
+    <label>Audience <input name="audience" value="{{ active_hypothesis.audience }}"></label>
+    <label>Audience tags <input name="audience_tags" value="{{ active_hypothesis.audience_tags|map(attribute='name')|join(', ') }}"></label>
+    <label>Channel tags <input name="channel_tags" value="{{ active_hypothesis.channel_tags|map(attribute='name')|join(', ') }}"></label>
     <label>Reference <input name="reference" placeholder="URL or note"></label>
     <label>Count <input type="number" name="count" value="1"></label>
     <label>Notes <textarea name="notes"></textarea></label>
     <button type="submit">Log exposure</button>
+  </form>
+
+  <form class="panel pivot-panel" method="post" action="/bets/{{ bet.slug }}/pivot">
+    <h2>Pivot hypothesis</h2>
+    <label>Pivot reason <textarea name="pivot_reason" required>{{ pivot_form.pivot_reason or "" }}</textarea></label>
+    <label>Outcome <textarea name="outcome">{{ pivot_form.outcome or "" }}</textarea></label>
+    <label>Audience <input name="audience" value="{{ pivot_form.audience or active_hypothesis.audience }}"></label>
+    <label>Audience tags <input name="audience_tags" value="{% if pivot_form.audience_tags is defined %}{{ pivot_form.audience_tags }}{% else %}{{ active_hypothesis.audience_tags|map(attribute='name')|join(', ') }}{% endif %}"></label>
+    <label>Pain <textarea name="pain">{{ pivot_form.pain or active_hypothesis.pain }}</textarea></label>
+    <label>Price hypothesis <input name="price_hypothesis" value="{{ pivot_form.price_hypothesis or active_hypothesis.price_hypothesis }}"></label>
+    <label>Primary channel <input name="primary_channel" value="{{ pivot_form.primary_channel or active_hypothesis.primary_channel }}"></label>
+    <label>Channel tags <input name="channel_tags" value="{% if pivot_form.channel_tags is defined %}{{ pivot_form.channel_tags }}{% else %}{{ active_hypothesis.channel_tags|map(attribute='name')|join(', ') }}{% endif %}"></label>
+    <label>Next marketing action <textarea name="next_marketing_action">{{ pivot_form.next_marketing_action or active_hypothesis.next_marketing_action }}</textarea></label>
+    <label>Next build action <textarea name="next_build_action">{{ pivot_form.next_build_action or active_hypothesis.next_build_action }}</textarea></label>
+    <button type="submit">Archive and pivot</button>
   </form>
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/signals">
@@ -83,6 +113,8 @@
     </label>
     <label>Source <input name="source"></label>
     <label>Value <input name="value"></label>
+    <label>Audience tags <input name="audience_tags" value="{{ active_hypothesis.audience_tags|map(attribute='name')|join(', ') }}"></label>
+    <label>Channel tags <input name="channel_tags" value="{{ active_hypothesis.channel_tags|map(attribute='name')|join(', ') }}"></label>
     <label>Notes <textarea name="notes"></textarea></label>
     <button type="submit">Record signal</button>
   </form>
@@ -105,19 +137,54 @@
     <h3>Exposures</h3>
     {% for exposure in exposures %}
       <p><strong>{{ exposure.channel }}</strong> {{ exposure.count }} / {{ exposure.occurred_at }}</p>
+      {% if exposure.tags %}
+        <div class="chips mini-chips">
+          {% for tag in exposure.tags %}
+            <span class="tag-chip">#{{ tag.slug }}</span>
+          {% endfor %}
+        </div>
+      {% endif %}
     {% else %}
       <p>No exposure yet.</p>
     {% endfor %}
     <h3>Signals</h3>
     {% for signal in signals %}
       <p><strong>{{ signal.kind }}</strong> {{ signal.weight }} / {{ signal.occurred_at }}</p>
+      {% if signal.tags %}
+        <div class="chips mini-chips">
+          {% for tag in signal.tags %}
+            <span class="tag-chip">#{{ tag.slug }}</span>
+          {% endfor %}
+        </div>
+      {% endif %}
     {% else %}
       <p>No signal yet.</p>
     {% endfor %}
     <h3>Playbooks</h3>
     {% for playbook in playbooks %}
-      <p><strong>{{ playbook.name }}</strong> {{ playbook.channel_tags|join(", ") }}</p>
+      <p><strong>{{ playbook.name }}</strong> {{ playbook.channel_tags|map(attribute='name')|join(", ") }}</p>
     {% endfor %}
+    <h3>Hypothesis history</h3>
+    <div class="history-list">
+      {% for hypothesis in hypotheses %}
+        <article class="history-item {% if hypothesis.status == 'active' %}active-history{% endif %}">
+          <strong>v{{ hypothesis.version }} / {{ hypothesis.status }}</strong>
+          <p>{{ hypothesis.audience or "No audience" }} · {{ hypothesis.primary_channel or "No channel" }} · {{ hypothesis.price_hypothesis or "No price" }}</p>
+          {% if hypothesis.tags %}
+            <div class="chips mini-chips">
+              {% for tag in hypothesis.tags %}
+                <span class="tag-chip">#{{ tag.slug }}</span>
+              {% endfor %}
+            </div>
+          {% endif %}
+          {% if hypothesis.status == "archived" %}
+            <p>Pivot: {{ hypothesis.pivot_reason or "No reason" }}</p>
+            <p>Outcome: {{ hypothesis.outcome or "No outcome" }}</p>
+            <p>Archived: {{ hypothesis.archived_at }}</p>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
   </section>
 </section>
 {% endblock %}

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from betfolio.app import create_service
+from betfolio.db import Database
 from betfolio.domain import ValidationError
 
 
@@ -23,6 +25,36 @@ def test_create_and_update_bet(service):
 
     assert updated["audience"] == "solo founders"
     assert updated["primary_channel"] == "direct-outreach"
+    assert service.get_active_hypothesis("launch-radar")["audience"] == "solo founders"
+
+
+def test_create_bet_creates_initial_hypothesis(service):
+    service.create_bet("Hypothesis One", audience="builders")
+
+    hypotheses = service.list_hypotheses("hypothesis-one")
+
+    assert len(hypotheses) == 1
+    assert hypotheses[0]["version"] == 1
+    assert hypotheses[0]["status"] == "active"
+    assert hypotheses[0]["audience"] == "builders"
+
+
+def test_bootstrap_backfills_existing_bet_hypothesis(tmp_path):
+    db = Database(tmp_path / "betfolio.sqlite3")
+    db.bootstrap()
+    with db.connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO bets (slug, name, audience, pain, price_hypothesis, primary_channel)
+            VALUES ('legacy-bet', 'Legacy Bet', 'founders', 'manual tracking', '$9', 'seo')
+            """
+        )
+
+    service = create_service(db.path)
+    hypothesis = service.get_active_hypothesis("legacy-bet")
+
+    assert hypothesis["version"] == 1
+    assert hypothesis["audience"] == "founders"
 
 
 def test_stage_gate_blocks_build_without_market_evidence(service):
@@ -52,6 +84,114 @@ def test_stage_gate_allows_build_after_required_evidence(service):
     advanced = service.advance_stage("launch-radar", "tiny-build")
 
     assert advanced["stage"] == "tiny-build"
+
+
+def test_pivot_archives_current_hypothesis_and_scopes_new_evidence(service):
+    service.create_bet("Pivotable")
+    service.update_bet(
+        "pivotable",
+        audience="solo founders",
+        pain="launching into silence",
+        price_hypothesis="$19/mo",
+        primary_channel="direct-outreach",
+        next_marketing_action="DM 20 builders",
+        build_budget=8,
+    )
+    first_exposure = service.log_exposure("pivotable", channel="direct-outreach")
+
+    pivot = service.pivot_bet(
+        "pivotable",
+        pivot_reason="Found stronger buyer pain",
+        outcome="Replies were curious but unpaid",
+        audience="micro SaaS founders",
+        primary_channel="seo",
+    )
+    second_exposure = service.log_exposure("pivotable", channel="seo")
+    hypotheses = service.list_hypotheses("pivotable")
+
+    assert pivot["active_hypothesis"]["version"] == 2
+    assert pivot["active_hypothesis"]["audience"] == "micro SaaS founders"
+    assert [hypothesis["status"] for hypothesis in hypotheses] == ["active", "archived"]
+    assert (
+        first_exposure["exposure"]["hypothesis_id"] != second_exposure["exposure"]["hypothesis_id"]
+    )
+    assert service.list_exposures("pivotable", limit=10) == [second_exposure["exposure"]]
+
+
+def test_pivot_requires_reason_and_new_evidence(service):
+    service.create_bet("Invalid Pivot")
+
+    with pytest.raises(ValidationError) as missing_reason:
+        service.pivot_bet("invalid-pivot", pivot_reason="", audience="founders")
+
+    with pytest.raises(ValidationError) as missing_evidence:
+        service.pivot_bet("invalid-pivot", pivot_reason="Need sharper ICP")
+
+    assert "pivot_reason" in missing_reason.value.missing
+    assert "hypothesis evidence" in missing_evidence.value.missing
+
+
+def test_tags_are_normalized_deduplicated_and_validated(service):
+    first = service.create_tag("audience", "#Solo Founders")
+    second = service.create_tag("audience", "solo founders")
+
+    assert first == second
+    assert first == {"kind": "audience", "slug": "solo-founders", "name": "solo-founders"}
+    assert [tag["slug"] for tag in service.list_tags("audience")].count("solo-founders") == 1
+    with pytest.raises(ValidationError) as exc:
+        service.create_tag("invalid", "Founders")
+    assert "tag_kind" in exc.value.missing
+
+
+def test_hypothesis_tags_survive_pivot_and_replacements(service):
+    service.create_bet("Tagged Pivot")
+    service.set_hypothesis_tags(
+        "tagged-pivot",
+        audience_tags=["solo founders"],
+        channel_tags=["direct outreach"],
+    )
+
+    copied = service.pivot_bet(
+        "tagged-pivot",
+        pivot_reason="Testing narrower pain",
+        audience="bootstrapped founders",
+    )
+    replaced = service.pivot_bet(
+        "tagged-pivot",
+        pivot_reason="Testing search intent",
+        primary_channel="seo",
+        audience_tags=["micro saas"],
+        channel_tags=["seo"],
+    )
+    hypotheses = service.list_hypotheses("tagged-pivot")
+
+    assert {tag["slug"] for tag in copied["active_hypothesis"]["tags"]} == {
+        "solo-founders",
+        "direct-outreach",
+    }
+    assert {tag["slug"] for tag in replaced["active_hypothesis"]["tags"]} == {"micro-saas", "seo"}
+    archived_tags = {tag["slug"] for tag in hypotheses[1]["tags"]}
+    assert archived_tags == {"solo-founders", "direct-outreach"}
+
+
+def test_exposures_and_signals_accept_tags(service):
+    service.create_bet("Tagged Evidence")
+
+    exposure = service.log_exposure(
+        "tagged-evidence",
+        channel="reddit",
+        audience_tags=["indie hackers"],
+        channel_tags=["reddit"],
+    )
+    signal = service.record_signal(
+        "tagged-evidence",
+        kind="signup",
+        audience_tags=["indie hackers"],
+        channel_tags=["reddit"],
+    )
+
+    assert {tag["slug"] for tag in exposure["exposure"]["tags"]} == {"indie-hackers", "reddit"}
+    assert {tag["slug"] for tag in signal["signal"]["tags"]} == {"indie-hackers", "reddit"}
 
 
 def test_log_exposure_updates_last_exposure(service):
@@ -87,3 +227,5 @@ def test_default_playbooks_are_seeded(service):
         "Free Utility SEO",
         "Build-in-Public Launch",
     }
+    assert any(tag["slug"] == "seo" for playbook in playbooks for tag in playbook["channel_tags"])
+    assert any(tag["slug"] == "founders" for tag in service.list_tags("audience"))
