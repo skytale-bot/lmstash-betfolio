@@ -71,6 +71,16 @@
       </label>
       <button type="submit">Advance</button>
     </form>
+
+    <h2>Build/marketing ratio</h2>
+    <p class="{% if build_marketing_ratio.status == 'warning' %}danger-text{% else %}pass{% endif %}">
+      {{ build_marketing_ratio.status }} / {{ build_marketing_ratio.reason }}
+    </p>
+    <div class="chips mini-chips">
+      <span>{{ build_marketing_ratio.recent_build_minutes }} build min</span>
+      <span>{{ build_marketing_ratio.recent_exposure_count }} exposures</span>
+      <span>{{ build_marketing_ratio.window_days }} days</span>
+    </div>
   </aside>
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/exposures">
@@ -117,6 +127,15 @@
     <label>Channel tags <input name="channel_tags" value="{{ active_hypothesis.channel_tags|map(attribute='name')|join(', ') }}"></label>
     <label>Notes <textarea name="notes"></textarea></label>
     <button type="submit">Record signal</button>
+  </form>
+
+  <form class="panel" method="post" action="/bets/{{ bet.slug }}/build-sessions">
+    <h2>Log build session</h2>
+    <label>Minutes <input type="number" name="minutes" value="{{ build_session_form.minutes or '' }}"></label>
+    <label>Summary <input name="summary" value="{{ build_session_form.summary or '' }}" placeholder="Shipped onboarding copy"></label>
+    <label>Occurred at <input name="occurred_at" value="{{ build_session_form.occurred_at or '' }}" placeholder="optional ISO timestamp"></label>
+    <label>Notes <textarea name="notes">{{ build_session_form.notes or '' }}</textarea></label>
+    <button type="submit">Log build</button>
   </form>
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/decide">
@@ -244,6 +263,15 @@
       </form>
     {% else %}
       <p>No decision yet.</p>
+    {% endfor %}
+    <h3>Build sessions</h3>
+    {% for session in build_sessions %}
+      <p><strong>{{ session.minutes }} min</strong> {{ session.summary }} / {{ session.occurred_at }}</p>
+      {% if session.notes %}
+        <p>{{ session.notes }}</p>
+      {% endif %}
+    {% else %}
+      <p>No build session yet.</p>
     {% endfor %}
     <h3>Playbooks</h3>
     {% for playbook in playbooks %}

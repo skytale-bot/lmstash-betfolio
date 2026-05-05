@@ -120,6 +120,49 @@ def test_detail_creates_build_log_draft_from_source_event(web_app):
     assert "private ref" not in detail.text
 
 
+def test_detail_logs_build_session_and_preserves_invalid_form(web_app):
+    client = TestClient(web_app)
+    client.post("/bets", data={"name": "Build Session Web", "slug": ""})
+
+    invalid = client.post(
+        "/bets/build-session-web/build-sessions",
+        data={"minutes": "0", "summary": "Typed build", "notes": "Typed notes"},
+    )
+    created = client.post(
+        "/bets/build-session-web/build-sessions",
+        data={"minutes": "180", "summary": "Built onboarding", "notes": ""},
+        follow_redirects=False,
+    )
+    detail = client.get("/bets/build-session-web")
+
+    assert invalid.status_code == 200
+    assert "Build session minutes must be positive" in invalid.text
+    assert "Typed build" in invalid.text
+    assert "Typed notes" in invalid.text
+    assert created.status_code == 303
+    assert "Build/marketing ratio" in detail.text
+    assert "Built onboarding" in detail.text
+    assert "warning / 180 build minutes and 0 exposures" in detail.text
+
+
+def test_today_renders_build_marketing_ratio_warning(web_app):
+    service = web_app.state.betfolio_service
+    service.create_bet("Ratio Warning", next_marketing_action="Send ten DMs")
+    service.create_bet("Balanced Ratio", next_marketing_action="Keep talking")
+    service.log_build_session("ratio-warning", minutes=180, summary="Built too much")
+    service.log_build_session("balanced-ratio", minutes=180, summary="Built demo")
+    service.log_exposure("balanced-ratio", channel="direct-outreach")
+    client = TestClient(web_app)
+
+    response = client.get("/today")
+
+    assert response.status_code == 200
+    assert "Build/marketing warning" in response.text
+    assert "180 build minutes and 0 exposures" in response.text
+    assert "Send ten DMs" in response.text
+    assert response.text.index("Ratio Warning") < response.text.index("Balanced Ratio")
+
+
 def test_detail_edits_and_displays_tags(web_app):
     client = TestClient(web_app)
     client.post("/bets", data={"name": "Tagged Web", "slug": ""})

@@ -169,6 +169,17 @@ CREATE TABLE IF NOT EXISTS build_log_entries (
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     published_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS build_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
+    hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
+    minutes INTEGER NOT NULL,
+    summary TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -319,6 +330,26 @@ class Database:
             """
             CREATE INDEX IF NOT EXISTS idx_build_log_entries_bet_status
             ON build_log_entries(bet_id, status, published_at)
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS build_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
+                hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
+                minutes INTEGER NOT NULL,
+                summary TEXT NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_build_sessions_bet_hypothesis
+            ON build_sessions(bet_id, hypothesis_id, occurred_at)
             """
         )
         self._backfill_playbook_slugs(conn)

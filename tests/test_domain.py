@@ -319,6 +319,68 @@ def test_build_log_entry_keeps_creation_hypothesis_after_pivot(service):
     assert entries[0]["hypothesis_id"] != active["id"]
 
 
+def test_build_session_validation_and_ratio_warning(service):
+    service.create_bet(
+        "Builder Bias",
+        next_marketing_action="DM five prospects",
+    )
+
+    with pytest.raises(ValidationError) as missing_minutes:
+        service.log_build_session("builder-bias", minutes=0, summary="Polished UI")
+    with pytest.raises(ValidationError) as missing_summary:
+        service.log_build_session("builder-bias", minutes=30, summary="")
+    logged = service.log_build_session("builder-bias", minutes=180, summary="Polished UI")
+    ratio = service.build_marketing_ratio("builder-bias")
+    today = service.today()[0]
+
+    assert "minutes" in missing_minutes.value.missing
+    assert "summary" in missing_summary.value.missing
+    assert (
+        logged["build_session"]["hypothesis_id"]
+        == service.get_active_hypothesis("builder-bias")["id"]
+    )
+    assert ratio["status"] == "warning"
+    assert ratio["recent_build_minutes"] == 180
+    assert ratio["recent_exposure_count"] == 0
+    assert today["build_marketing_ratio"]["status"] == "warning"
+    assert "Build work outpacing marketing" in today["reasons"]
+
+
+def test_build_marketing_ratio_balances_with_exposure_and_isolates_bets(service):
+    service.create_bet("Balanced Build")
+    service.create_bet("Other Build")
+
+    service.log_build_session("balanced-build", minutes=180, summary="Built demo")
+    service.log_exposure("balanced-build", channel="direct-outreach")
+    service.log_build_session("other-build", minutes=240, summary="Built too much")
+
+    balanced = service.build_marketing_ratio("balanced-build")
+    other = service.build_marketing_ratio("other-build")
+
+    assert balanced["status"] == "ok"
+    assert balanced["recent_build_minutes"] == 180
+    assert balanced["recent_exposure_count"] == 1
+    assert balanced["minutes_per_exposure"] == 180.0
+    assert other["status"] == "warning"
+    assert other["recent_build_minutes"] == 240
+    assert other["recent_exposure_count"] == 0
+
+
+def test_build_sessions_keep_hypothesis_boundary_after_pivot(service):
+    service.create_bet("Build Pivot")
+    first = service.log_build_session("build-pivot", minutes=240, summary="Built first version")
+
+    service.pivot_bet("build-pivot", pivot_reason="Sharper buyer", audience="operators")
+    second = service.log_build_session("build-pivot", minutes=30, summary="Adjusted copy")
+    ratio = service.build_marketing_ratio("build-pivot")
+    sessions = service.list_build_sessions("build-pivot", limit=10)
+
+    assert first["build_session"]["hypothesis_id"] != second["build_session"]["hypothesis_id"]
+    assert ratio["status"] == "ok"
+    assert ratio["recent_build_minutes"] == 30
+    assert [session["summary"] for session in sessions] == ["Adjusted copy", "Built first version"]
+
+
 def test_default_playbooks_are_seeded(service):
     playbooks = service.list_playbooks()
 

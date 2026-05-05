@@ -88,6 +88,21 @@ Nudges turn flywheel memory into the next distribution move.
   `betfolio://today`, and supports `dismiss_recommendation_nudge` and
   `apply_recommendation_nudge`
 
+## Build/Marketing Ratio
+
+The ratio monitor makes builder bias visible before a bet drifts too far from
+market contact.
+
+- log build sessions from bet detail with minutes, summary, optional notes, and
+  optional timestamp
+- MCP exposes the same workflow through `log_build_session`
+- build sessions stay linked to the active hypothesis at log time, so pivots reset
+  the active ratio without deleting history
+- `/today` and bet detail show recent build minutes, recent exposure count, and a
+  warning when build work outpaces marketing
+- `betfolio://today` and `betfolio://bets/{slug}` include the same ratio context
+  for ChatGPT triage
+
 ## Public Portfolio
 
 The public portfolio turns selected bets into a lightweight distribution surface.

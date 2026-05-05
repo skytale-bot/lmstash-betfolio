@@ -20,6 +20,9 @@ VISIBILITY_STATES = ("private", "teaser", "build-log", "public")
 PUBLIC_VISIBILITY_STATES = {"teaser", "build-log", "public"}
 BUILD_LOG_STATUSES = ("draft", "published", "unpublished")
 BUILD_LOG_SOURCE_TYPES = ("exposure", "signal", "decision")
+BUILD_RATIO_WINDOW_DAYS = 7
+BUILD_RATIO_WARNING_MINUTES = 180
+BUILD_RATIO_WARNING_MINUTES_PER_EXPOSURE = 180
 DECISION_TYPES = {
     "kill": "closed",
     "park": "parked",

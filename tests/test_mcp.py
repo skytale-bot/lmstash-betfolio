@@ -21,6 +21,7 @@ async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
         "set_hypothesis_tags",
         "extract_win",
         "apply_playbook",
+        "log_build_session",
         "dismiss_recommendation_nudge",
         "apply_recommendation_nudge",
     }
@@ -96,6 +97,33 @@ async def test_mcp_today_resource_includes_prioritized_context(mcp_server):
     payload = json.loads(resource[0].text)
     assert payload["items"][0]["bet"]["slug"] == "needs-marketing"
     assert payload["items"][0]["next_action"] == "Define the next marketing action"
+
+
+@pytest.mark.asyncio
+async def test_mcp_logs_build_session_and_resources_include_ratio(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "Build MCP"})
+        logged = await client.call_tool(
+            "log_build_session",
+            {"slug": "build-mcp", "minutes": 180, "summary": "Built onboarding"},
+        )
+        invalid = await client.call_tool(
+            "log_build_session",
+            {"slug": "build-mcp", "minutes": 0, "summary": ""},
+        )
+        today = await client.read_resource("betfolio://today")
+        bet_resource = await client.read_resource("betfolio://bets/build-mcp")
+
+    today_payload = json.loads(today[0].text)
+    bet_payload = json.loads(bet_resource[0].text)
+    assert logged.data["ok"] is True
+    assert logged.data["data"]["build_session"]["minutes"] == 180
+    assert logged.data["data"]["build_marketing_ratio"]["status"] == "warning"
+    assert invalid.data["ok"] is False
+    assert "minutes" in invalid.data["missing"]
+    assert today_payload["items"][0]["build_marketing_ratio"]["status"] == "warning"
+    assert bet_payload["build_marketing_ratio"]["recent_build_minutes"] == 180
+    assert bet_payload["build_sessions"][0]["summary"] == "Built onboarding"
 
 
 @pytest.mark.asyncio

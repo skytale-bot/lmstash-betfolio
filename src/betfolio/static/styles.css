@@ -296,6 +296,11 @@ button,
   font-weight: 800;
 }
 
+.danger-text {
+  color: var(--accent);
+  font-weight: 800;
+}
+
 .hypothesis-meta {
   margin-top: -8px;
   font-size: 0.92rem;
@@ -342,6 +347,16 @@ button,
 .inline-action {
   max-width: 180px;
   margin-bottom: 10px;
+}
+
+.ratio-warning {
+  margin-top: 14px;
+  border-left: 4px solid var(--accent);
+  padding: 10px 0 10px 12px;
+}
+
+.ratio-warning p {
+  margin: 6px 0 0;
 }
 
 .playbook-list {

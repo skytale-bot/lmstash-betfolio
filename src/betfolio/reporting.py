@@ -78,6 +78,7 @@ class ReportingMixin:
             exposures = self.list_exposures(bet["slug"], limit=1)
             signals = self.list_signals(bet["slug"], limit=1)
             decisions = self.list_decisions(bet["slug"], limit=1)
+            build_marketing_ratio = self.build_marketing_ratio(bet["slug"])
             gate = self.stage_gate_status(bet, "tiny-build")
             reasons = []
             score = 0
@@ -103,6 +104,9 @@ class ReportingMixin:
             if not gate.ok and bet["stage"] in BUILD_FOCUSED_STAGES:
                 reasons.append("Build stage has missing gate evidence")
                 score += 35
+            if build_marketing_ratio["status"] == "warning":
+                reasons.append("Build work outpacing marketing")
+                score += 55
             items.append(
                 {
                     "bet": bet,
@@ -114,6 +118,7 @@ class ReportingMixin:
                     "gate": {"ok": gate.ok, "missing": gate.missing},
                     "tags": hypothesis["tags"],
                     "recommendations": recommendations_by_bet.get(bet["slug"], []),
+                    "build_marketing_ratio": build_marketing_ratio,
                     "next_action": (
                         hypothesis["next_marketing_action"] or "Define the next marketing action"
                     ),
@@ -132,6 +137,8 @@ class ReportingMixin:
             "exposures": self.list_exposures(slug, limit=5),
             "signals": self.list_signals(slug, limit=5),
             "decisions": self.list_decisions(slug, limit=5),
+            "build_sessions": self.list_build_sessions(slug, limit=10),
+            "build_marketing_ratio": self.build_marketing_ratio(slug),
             "build_log_entries": self.list_build_log_entries(slug, limit=20),
             "playbook_applications": self.list_playbook_applications(slug),
             "gate": {"ok": gate.ok, "missing": gate.missing},

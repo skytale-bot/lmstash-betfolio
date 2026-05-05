@@ -57,6 +57,13 @@
             {% endfor %}
           </div>
         {% endif %}
+        {% if item.build_marketing_ratio.status == "warning" %}
+          <div class="ratio-warning">
+            <strong>Build/marketing warning</strong>
+            <p>{{ item.build_marketing_ratio.reason }}</p>
+            <p>{{ item.next_action }}</p>
+          </div>
+        {% endif %}
       </div>
       <div class="reason-stack">
         {% for reason in item.reasons %}

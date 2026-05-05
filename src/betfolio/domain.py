@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from betfolio.build_logs import BuildLogMixin
+from betfolio.build_sessions import BuildSessionMixin
 from betfolio.db import Database, row_to_dict
 from betfolio.domain_types import HYPOTHESIS_FIELDS, VISIBILITY_STATES, now_iso, slugify
 from betfolio.errors import BetfolioError, NotFoundError, ValidationError
@@ -20,6 +21,7 @@ class BetfolioService(
     TaxonomyMixin,
     LedgerMixin,
     BuildLogMixin,
+    BuildSessionMixin,
     PlaybookMixin,
     RecommendationsMixin,
     PublicProfileMixin,
