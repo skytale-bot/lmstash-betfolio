@@ -80,11 +80,20 @@ CREATE TABLE IF NOT EXISTS hypotheses (
 
 CREATE TABLE IF NOT EXISTS playbooks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT,
     name TEXT NOT NULL UNIQUE,
+    summary TEXT NOT NULL DEFAULT '',
     channel_tags TEXT NOT NULL DEFAULT '[]',
     audience_tags TEXT NOT NULL DEFAULT '[]',
     steps TEXT NOT NULL DEFAULT '[]',
-    is_default INTEGER NOT NULL DEFAULT 1
+    is_default INTEGER NOT NULL DEFAULT 1,
+    source_bet_id INTEGER REFERENCES bets(id) ON DELETE SET NULL,
+    source_hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
+    source_exposure_id INTEGER REFERENCES exposures(id) ON DELETE SET NULL,
+    source_signal_id INTEGER REFERENCES signals(id) ON DELETE SET NULL,
+    source_rationale TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS tags (
@@ -118,6 +127,15 @@ CREATE TABLE IF NOT EXISTS playbook_tags (
     playbook_id INTEGER NOT NULL REFERENCES playbooks(id) ON DELETE CASCADE,
     tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
     PRIMARY KEY (playbook_id, tag_id)
+);
+
+CREATE TABLE IF NOT EXISTS playbook_applications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    playbook_id INTEGER NOT NULL REFERENCES playbooks(id) ON DELETE CASCADE,
+    bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
+    hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 """
 
@@ -182,6 +200,51 @@ class Database:
     def _migrate_schema(self, conn: sqlite3.Connection) -> None:
         self._add_column_if_missing(conn, "exposures", "hypothesis_id", "INTEGER")
         self._add_column_if_missing(conn, "signals", "hypothesis_id", "INTEGER")
+        self._add_column_if_missing(conn, "playbooks", "slug", "TEXT")
+        self._add_column_if_missing(conn, "playbooks", "summary", "TEXT NOT NULL DEFAULT ''")
+        self._add_column_if_missing(conn, "playbooks", "source_bet_id", "INTEGER")
+        self._add_column_if_missing(conn, "playbooks", "source_hypothesis_id", "INTEGER")
+        self._add_column_if_missing(conn, "playbooks", "source_exposure_id", "INTEGER")
+        self._add_column_if_missing(conn, "playbooks", "source_signal_id", "INTEGER")
+        self._add_column_if_missing(
+            conn,
+            "playbooks",
+            "source_rationale",
+            "TEXT NOT NULL DEFAULT ''",
+        )
+        self._add_column_if_missing(
+            conn,
+            "playbooks",
+            "created_at",
+            "TEXT",
+        )
+        self._add_column_if_missing(
+            conn,
+            "playbooks",
+            "updated_at",
+            "TEXT",
+        )
+        conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_playbooks_slug
+            ON playbooks(slug)
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS playbook_applications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                playbook_id INTEGER NOT NULL REFERENCES playbooks(id) ON DELETE CASCADE,
+                bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
+                hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        self._backfill_playbook_slugs(conn)
+        conn.execute("UPDATE playbooks SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL")
+        conn.execute("UPDATE playbooks SET updated_at = CURRENT_TIMESTAMP WHERE updated_at IS NULL")
 
     def _add_column_if_missing(
         self,
@@ -199,15 +262,26 @@ class Database:
             conn.execute(
                 """
                 INSERT OR IGNORE INTO playbooks
-                    (name, channel_tags, audience_tags, steps, is_default)
-                VALUES (?, ?, ?, ?, 1)
+                    (slug, name, channel_tags, audience_tags, steps, is_default)
+                VALUES (?, ?, ?, ?, ?, 1)
                 """,
                 (
+                    _tag_slug(str(playbook["name"])),
                     playbook["name"],
                     json.dumps(playbook["channel_tags"]),
                     json.dumps(playbook["audience_tags"]),
                     json.dumps(playbook["steps"]),
                 ),
+            )
+
+    def _backfill_playbook_slugs(self, conn: sqlite3.Connection) -> None:
+        rows = conn.execute(
+            "SELECT id, name FROM playbooks WHERE slug IS NULL OR slug = ''"
+        ).fetchall()
+        for row in rows:
+            conn.execute(
+                "UPDATE playbooks SET slug = ? WHERE id = ?",
+                (_tag_slug(str(row["name"])), row["id"]),
             )
 
     def _seed_playbook_taxonomy(self, conn: sqlite3.Connection) -> None:

@@ -15,6 +15,8 @@ from starlette.templating import Jinja2Templates
 from betfolio.config import Settings, load_settings
 from betfolio.db import Database
 from betfolio.domain import BetfolioError, BetfolioService, NotFoundError, ValidationError
+from betfolio.mcp_playbooks import register_playbook_tools
+from betfolio.web_playbooks import register_playbook_routes
 
 PACKAGE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
@@ -46,7 +48,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
 
     @mcp.resource("betfolio://playbooks")
     def playbooks_resource() -> str:
-        """Read default distribution playbooks."""
+        """Read seeded and user-created distribution playbooks."""
         return json.dumps({"playbooks": service.list_playbooks()}, default=str)
 
     @mcp.resource("betfolio://tags")
@@ -180,6 +182,8 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             lambda: service.decide_bet(slug, decision_type, reason),
             "Decision recorded.",
         )
+
+    register_playbook_tools(mcp, service, _tool_result)
 
     @mcp.prompt
     def weekly_retro() -> str:
@@ -356,6 +360,8 @@ def create_app(settings: Settings | None = None) -> Starlette:
             return _detail_response(request, service, slug, error=str(exc))
         return RedirectResponse(f"/bets/{slug}", status_code=303)
 
+    register_playbook_routes(mcp, service, templates, _detail_response)
+
     @mcp.custom_route("/static/styles.css", methods=["GET"])
     async def styles(request: Request) -> FileResponse:
         return FileResponse(PACKAGE_DIR / "static" / "styles.css", media_type="text/css")
@@ -458,6 +464,8 @@ def _detail_response(
     slug: str,
     error: str | None = None,
     pivot_form: dict[str, Any] | None = None,
+    extract_form: dict[str, Any] | None = None,
+    application_form: dict[str, Any] | None = None,
 ) -> HTMLResponse:
     context = service.bet_context(slug)
     return templates.TemplateResponse(
@@ -469,5 +477,7 @@ def _detail_response(
             "active": "bets",
             "error": error,
             "pivot_form": pivot_form or {},
+            "extract_form": extract_form or {},
+            "application_form": application_form or {},
         },
     )

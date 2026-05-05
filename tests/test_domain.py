@@ -229,3 +229,128 @@ def test_default_playbooks_are_seeded(service):
     }
     assert any(tag["slug"] == "seo" for playbook in playbooks for tag in playbook["channel_tags"])
     assert any(tag["slug"] == "founders" for tag in service.list_tags("audience"))
+
+
+def test_playbook_migration_preserves_legacy_defaults(tmp_path):
+    db = Database(tmp_path / "legacy.sqlite3")
+    with db.connect() as conn:
+        conn.execute(
+            """
+            CREATE TABLE playbooks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                channel_tags TEXT NOT NULL DEFAULT '[]',
+                audience_tags TEXT NOT NULL DEFAULT '[]',
+                steps TEXT NOT NULL DEFAULT '[]',
+                is_default INTEGER NOT NULL DEFAULT 1
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO playbooks (name, channel_tags, audience_tags, steps, is_default)
+            VALUES ('Legacy Default', '[]', '[]', '["Do the old thing"]', 1)
+            """
+        )
+
+    service = create_service(db.path)
+    playbooks = service.list_playbooks()
+
+    assert any(playbook["slug"] == "legacy-default" for playbook in playbooks)
+    assert any(playbook["name"] == "Cold DM Validation" for playbook in playbooks)
+    assert (
+        len([playbook for playbook in playbooks if playbook["name"] == "Cold DM Validation"]) == 1
+    )
+
+
+def test_create_edit_and_validate_user_playbooks(service):
+    playbook = service.create_playbook(
+        name="SEO Lead Magnet",
+        summary="Use a utility as proof",
+        steps="Ship utility\nAdd CTA",
+        audience_tags="Solo Founders",
+        channel_tags="SEO",
+    )
+    edited = service.edit_playbook(
+        playbook_slug=playbook["slug"],
+        name="SEO Lead Magnet Loop",
+        summary="Sharper summary",
+        steps=["Ship utility", "Measure signups"],
+        audience_tags="Solo Founders",
+        channel_tags="SEO, Lead Magnet",
+    )
+
+    assert playbook["is_default"] is False
+    assert edited["name"] == "SEO Lead Magnet Loop"
+    assert edited["steps"] == ["Ship utility", "Measure signups"]
+    assert {tag["slug"] for tag in edited["channel_tags"]} == {"seo", "lead-magnet"}
+    with pytest.raises(ValidationError) as missing:
+        service.create_playbook(name="", steps="")
+    with pytest.raises(ValidationError) as default_edit:
+        service.edit_playbook("cold-dm-validation", name="Changed", steps="Step")
+    assert "name" in missing.value.missing
+    assert "playbook" in default_edit.value.missing
+
+
+def test_extract_win_links_source_and_preserves_tags(service):
+    service.create_bet("Winning Bet")
+    service.set_hypothesis_tags(
+        "winning-bet",
+        audience_tags=["solo founders"],
+        channel_tags=["seo"],
+    )
+    signal = service.record_signal("winning-bet", kind="revenue", value="$49")
+
+    result = service.extract_win(
+        "winning-bet",
+        name="Revenue SEO Page",
+        summary="Search page drove paid signal",
+        steps=["Publish page", "Ask for payment"],
+        rationale="Revenue came from search intent",
+        source_signal_id=signal["signal"]["id"],
+    )
+
+    playbook = result["playbook"]
+    assert playbook["source"]["bet"]["slug"] == "winning-bet"
+    assert playbook["source"]["signal"]["kind"] == "revenue"
+    assert {tag["slug"] for tag in playbook["tags"]} == {"solo-founders", "seo"}
+    assert "id" not in playbook["source"]["bet"]
+
+
+def test_extract_win_rejects_missing_and_unknown_sources(service):
+    service.create_bet("Bad Source")
+
+    with pytest.raises(ValidationError) as missing_rationale:
+        service.extract_win("bad-source", name="No Why", steps=["Do it"], rationale="")
+    with pytest.raises(ValidationError) as unknown_signal:
+        service.extract_win(
+            "bad-source",
+            name="Unknown Signal",
+            steps=["Do it"],
+            rationale="Worked elsewhere",
+            source_signal_id=999,
+        )
+
+    assert "rationale" in missing_rationale.value.missing
+    assert "source_signal_id" in unknown_signal.value.missing
+
+
+def test_apply_playbook_notes_survive_pivot(service):
+    service.create_bet("Apply Bet")
+    playbook = service.create_playbook(
+        name="Direct Reply Loop",
+        steps=["Send message"],
+        audience_tags="founders",
+        channel_tags="direct outreach",
+    )
+    application = service.apply_playbook(
+        "apply-bet",
+        playbook_slug=playbook["slug"],
+        notes="Try with agency founders",
+    )
+    service.pivot_bet("apply-bet", pivot_reason="New segment", audience="consultants")
+    applications = service.list_playbook_applications("apply-bet")
+
+    assert application["application"]["hypothesis"]["version"] == 1
+    assert applications[0]["hypothesis"]["version"] == 1
+    assert applications[0]["notes"] == "Try with agency founders"

@@ -1,7 +1,6 @@
 # mypy: disable-error-code=attr-defined
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from betfolio.db import row_to_dict
@@ -29,21 +28,6 @@ class ReportingMixin:
                 bet["channel_tags"] = self._tags_by_kind(tags, "channel")
                 bets.append(bet)
             return bets
-
-    def list_playbooks(self) -> list[dict[str, Any]]:
-        with self.db.connect() as conn:
-            rows = conn.execute("SELECT * FROM playbooks ORDER BY is_default DESC, name").fetchall()
-            playbooks = []
-            for row in rows:
-                item = dict(row)
-                legacy_channel_tags = json.loads(item["channel_tags"])
-                legacy_audience_tags = json.loads(item["audience_tags"])
-                item = self._decorate_subject(conn, item, "playbook_tags", "playbook_id")
-                item["steps"] = json.loads(item["steps"])
-                item["legacy_channel_tags"] = legacy_channel_tags
-                item["legacy_audience_tags"] = legacy_audience_tags
-                playbooks.append(item)
-            return playbooks
 
     def stage_gate_status(
         self,
@@ -131,6 +115,7 @@ class ReportingMixin:
             "exposures": self.list_exposures(slug, limit=5),
             "signals": self.list_signals(slug, limit=5),
             "decisions": self.list_decisions(slug, limit=5),
+            "playbook_applications": self.list_playbook_applications(slug),
             "gate": {"ok": gate.ok, "missing": gate.missing},
             "tags": hypothesis["tags"],
         }

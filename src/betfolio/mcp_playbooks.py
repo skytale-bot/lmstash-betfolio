@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from fastmcp import FastMCP
+
+from betfolio.domain import BetfolioService
+
+ToolResult = Callable[[Callable[[], Any], str], dict[str, Any]]
+
+
+def register_playbook_tools(
+    mcp: FastMCP,
+    service: BetfolioService,
+    tool_result: ToolResult,
+) -> None:
+    @mcp.tool
+    def extract_win(
+        slug: str,
+        name: str,
+        steps: list[str],
+        rationale: str,
+        summary: str = "",
+        source_exposure_id: int | None = None,
+        source_signal_id: int | None = None,
+        audience_tags: list[str] | None = None,
+        channel_tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Extract a reusable playbook from a bet win."""
+        return tool_result(
+            lambda: service.extract_win(
+                slug=slug,
+                name=name,
+                steps=steps,
+                rationale=rationale,
+                summary=summary,
+                source_exposure_id=source_exposure_id,
+                source_signal_id=source_signal_id,
+                audience_tags=audience_tags,
+                channel_tags=channel_tags,
+            ),
+            "Win extracted.",
+        )
+
+    @mcp.tool
+    def apply_playbook(slug: str, playbook_slug: str, notes: str) -> dict[str, Any]:
+        """Record playbook application notes for a bet."""
+        return tool_result(
+            lambda: service.apply_playbook(slug=slug, playbook_slug=playbook_slug, notes=notes),
+            "Playbook applied.",
+        )

@@ -194,3 +194,96 @@ def test_today_prioritizes_neglected_marketing(web_app):
     response = client.get("/today")
 
     assert response.text.index("Neglected Bet") < response.text.index("Exposed Bet")
+
+
+def test_web_extracts_lists_edits_and_applies_playbook(web_app):
+    client = TestClient(web_app)
+    client.post("/bets", data={"name": "Playbook Web", "slug": ""})
+    client.post(
+        "/bets/playbook-web/update",
+        data={
+            "name": "Playbook Web",
+            "audience": "solo founders",
+            "audience_tags": "Solo Founders",
+            "pain": "launching quietly",
+            "price_hypothesis": "$19/mo",
+            "primary_channel": "seo",
+            "channel_tags": "SEO",
+            "next_marketing_action": "Publish utility",
+            "next_build_action": "",
+            "build_budget": "",
+            "build_spent": "0",
+            "visibility": "private",
+        },
+    )
+
+    extracted = client.post(
+        "/bets/playbook-web/extract-win",
+        data={
+            "name": "Web SEO Win",
+            "summary": "Search worked",
+            "steps": "Publish page\nAsk for payment",
+            "rationale": "Signup came from search intent",
+            "source_exposure_id": "",
+            "source_signal_id": "",
+            "audience_tags": "",
+            "channel_tags": "",
+        },
+        follow_redirects=False,
+    )
+    page = client.get("/playbooks")
+    edited = client.post(
+        "/playbooks/web-seo-win/edit",
+        data={
+            "name": "Web SEO Win Edited",
+            "summary": "Search worked better",
+            "steps": "Publish page\nMeasure paid clicks",
+            "audience_tags": "Solo Founders",
+            "channel_tags": "SEO",
+        },
+        follow_redirects=False,
+    )
+    applied = client.post(
+        "/bets/playbook-web/apply-playbook",
+        data={"playbook_slug": "web-seo-win", "notes": "Reuse for pricing page"},
+        follow_redirects=False,
+    )
+    detail = client.get("/bets/playbook-web")
+
+    assert extracted.status_code == 303
+    assert page.status_code == 200
+    assert "Web SEO Win" in page.text
+    assert edited.status_code == 303
+    assert applied.status_code == 303
+    assert "Reuse for pricing page" in detail.text
+
+
+def test_web_playbook_validation_preserves_entered_data(web_app):
+    client = TestClient(web_app)
+    client.post("/bets", data={"name": "Invalid Extraction", "slug": ""})
+
+    response = client.post(
+        "/bets/invalid-extraction/extract-win",
+        data={
+            "name": "Typed playbook",
+            "summary": "Typed summary",
+            "steps": "",
+            "rationale": "",
+            "source_exposure_id": "",
+            "source_signal_id": "",
+            "audience_tags": "Typed Audience",
+            "channel_tags": "",
+        },
+    )
+    apply_response = client.post(
+        "/bets/invalid-extraction/apply-playbook",
+        data={"playbook_slug": "", "notes": "Typed notes"},
+    )
+
+    assert response.status_code == 200
+    assert "Extraction rationale is required" in response.text
+    assert "Typed playbook" in response.text
+    assert "Typed Audience" in response.text
+    assert apply_response.status_code == 200
+    assert "Playbook is required" in apply_response.text
+    assert "Typed notes" in apply_response.text

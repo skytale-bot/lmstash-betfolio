@@ -19,6 +19,8 @@ async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
         "log_exposure",
         "advance_stage",
         "set_hypothesis_tags",
+        "extract_win",
+        "apply_playbook",
     }
     assert {prompt.name for prompt in prompts} >= {"weekly_retro", "launch_plan", "pricing_review"}
     assert {str(resource.uri) for resource in resources} >= {
@@ -158,3 +160,59 @@ async def test_mcp_prompt_text_guides_weekly_retro(mcp_server):
 
     text = prompt.messages[0].content.text
     assert "neglected marketing" in text
+
+
+@pytest.mark.asyncio
+async def test_mcp_extracts_and_applies_playbook(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "MCP Win"})
+        await client.call_tool(
+            "set_hypothesis_tags",
+            {"slug": "mcp-win", "audience_tags": ["Founders"], "channel_tags": ["SEO"]},
+        )
+        extracted = await client.call_tool(
+            "extract_win",
+            {
+                "slug": "mcp-win",
+                "name": "MCP SEO Win",
+                "steps": ["Publish utility", "Ask for payment"],
+                "rationale": "Paid interest came from search",
+            },
+        )
+        applied = await client.call_tool(
+            "apply_playbook",
+            {
+                "slug": "mcp-win",
+                "playbook_slug": "mcp-seo-win",
+                "notes": "Reuse on next landing page",
+            },
+        )
+        playbooks = await client.read_resource("betfolio://playbooks")
+        bet_resource = await client.read_resource("betfolio://bets/mcp-win")
+
+    playbook_payload = json.loads(playbooks[0].text)
+    bet_payload = json.loads(bet_resource[0].text)
+    assert extracted.data["ok"] is True
+    assert applied.data["ok"] is True
+    assert extracted.data["data"]["playbook"]["source"]["bet"]["slug"] == "mcp-win"
+    assert "id" not in extracted.data["data"]["playbook"]
+    assert any(playbook["slug"] == "mcp-seo-win" for playbook in playbook_payload["playbooks"])
+    assert bet_payload["playbook_applications"][0]["notes"] == "Reuse on next landing page"
+
+
+@pytest.mark.asyncio
+async def test_mcp_playbook_validation_error(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "Bad Playbook MCP"})
+        result = await client.call_tool(
+            "extract_win",
+            {
+                "slug": "bad-playbook-mcp",
+                "name": "",
+                "steps": [],
+                "rationale": "",
+            },
+        )
+
+    assert result.data["ok"] is False
+    assert "rationale" in result.data["missing"]

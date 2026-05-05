@@ -132,6 +132,35 @@
     <button type="submit">Record decision</button>
   </form>
 
+  <form class="panel" method="post" action="/bets/{{ bet.slug }}/extract-win">
+    <h2>Extract win</h2>
+    <label>Name <input name="name" value="{{ extract_form.name or '' }}" placeholder="SEO lead magnet loop"></label>
+    <label>Summary <textarea name="summary">{{ extract_form.summary or '' }}</textarea></label>
+    <label>Steps <textarea name="steps" placeholder="One step per line">{{ extract_form.steps or '' }}</textarea></label>
+    <label>Rationale <textarea name="rationale">{{ extract_form.rationale or '' }}</textarea></label>
+    <div class="two">
+      <label>Exposure id <input type="number" name="source_exposure_id" value="{{ extract_form.source_exposure_id or '' }}"></label>
+      <label>Signal id <input type="number" name="source_signal_id" value="{{ extract_form.source_signal_id or '' }}"></label>
+    </div>
+    <label>Audience tags <input name="audience_tags" value="{% if extract_form.audience_tags is defined %}{{ extract_form.audience_tags }}{% else %}{{ active_hypothesis.audience_tags|map(attribute='name')|join(', ') }}{% endif %}"></label>
+    <label>Channel tags <input name="channel_tags" value="{% if extract_form.channel_tags is defined %}{{ extract_form.channel_tags }}{% else %}{{ active_hypothesis.channel_tags|map(attribute='name')|join(', ') }}{% endif %}"></label>
+    <button type="submit">Extract playbook</button>
+  </form>
+
+  <form class="panel" method="post" action="/bets/{{ bet.slug }}/apply-playbook">
+    <h2>Apply playbook</h2>
+    <label>Playbook
+      <select name="playbook_slug">
+        <option value="">Choose playbook</option>
+        {% for playbook in playbooks %}
+          <option value="{{ playbook.slug }}" {% if application_form.playbook_slug == playbook.slug %}selected{% endif %}>{{ playbook.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Notes <textarea name="notes">{{ application_form.notes or '' }}</textarea></label>
+    <button type="submit">Apply playbook</button>
+  </form>
+
   <section class="panel activity">
     <h2>Recent activity</h2>
     <h3>Exposures</h3>
@@ -163,6 +192,13 @@
     <h3>Playbooks</h3>
     {% for playbook in playbooks %}
       <p><strong>{{ playbook.name }}</strong> {{ playbook.channel_tags|map(attribute='name')|join(", ") }}</p>
+    {% endfor %}
+    <h3>Applied playbooks</h3>
+    {% for application in playbook_applications %}
+      <p><strong>{{ application.playbook.name }}</strong> {{ application.applied_at }}</p>
+      <p>{{ application.notes }}</p>
+    {% else %}
+      <p>No playbook applied yet.</p>
     {% endfor %}
     <h3>Hypothesis history</h3>
     <div class="history-list">

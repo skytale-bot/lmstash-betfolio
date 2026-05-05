@@ -314,6 +314,27 @@ button,
   gap: 10px;
 }
 
+.playbook-list {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+
+.playbook-card {
+  display: grid;
+  gap: 12px;
+}
+
+.playbook-head {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.playbook-head h2 {
+  margin-bottom: 0;
+}
+
 .history-item {
   border-left: 4px solid var(--line);
   padding: 10px 0 10px 14px;

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="masthead split">
+  <div>
+    <p class="kicker">Playbooks</p>
+    <h1>Wins worth repeating.</h1>
+    <p class="lede">Seeded defaults plus extracted launch, channel, offer, and pricing moves.</p>
+  </div>
+  <form class="new-bet" method="post" action="/playbooks">
+    <label>Name <input name="name" placeholder="Free utility lead magnet"></label>
+    <label>Summary <textarea name="summary"></textarea></label>
+    <label>Steps <textarea name="steps" placeholder="One step per line"></textarea></label>
+    <label>Audience tags <input name="audience_tags" placeholder="solo founders"></label>
+    <label>Channel tags <input name="channel_tags" placeholder="seo, direct outreach"></label>
+    <button type="submit">Create playbook</button>
+  </form>
+</section>
+
+{% if error %}
+  <p class="notice danger">{{ error }}</p>
+{% endif %}
+
+<section class="playbook-list">
+  {% for playbook in playbooks %}
+    <article class="panel playbook-card">
+      <div class="playbook-head">
+        <div>
+          <p class="kicker">{{ "default" if playbook.is_default else "user-created" }}</p>
+          <h2>{{ playbook.name }}</h2>
+        </div>
+        <span>{{ playbook.slug }}</span>
+      </div>
+      {% if playbook.summary %}
+        <p>{{ playbook.summary }}</p>
+      {% endif %}
+      <ol>
+        {% for step in playbook.steps %}
+          <li>{{ step }}</li>
+        {% endfor %}
+      </ol>
+      {% if playbook.tags %}
+        <div class="chips mini-chips">
+          {% for tag in playbook.tags %}
+            <span class="tag-chip">#{{ tag.slug }}</span>
+          {% endfor %}
+        </div>
+      {% endif %}
+      {% if playbook.source.bet %}
+        <p>Source: {{ playbook.source.bet.name }} / {{ playbook.source_rationale }}</p>
+      {% endif %}
+      {% if not playbook.is_default %}
+        <form method="post" action="/playbooks/{{ playbook.slug }}/edit">
+          <label>Name <input name="name" value="{{ playbook.name }}"></label>
+          <label>Summary <textarea name="summary">{{ playbook.summary }}</textarea></label>
+          <label>Steps <textarea name="steps">{{ playbook.steps|join('\n') }}</textarea></label>
+          <label>Audience tags <input name="audience_tags" value="{{ playbook.audience_tags|map(attribute='name')|join(', ') }}"></label>
+          <label>Channel tags <input name="channel_tags" value="{{ playbook.channel_tags|map(attribute='name')|join(', ') }}"></label>
+          <button type="submit">Save playbook</button>
+        </form>
+      {% endif %}
+    </article>
+  {% else %}
+    <section class="empty">
+      <h2>No playbooks yet.</h2>
+      <p>Extract a win from a bet or create one manually.</p>
+    </section>
+  {% endfor %}
+</section>
+{% endblock %}

@@ -49,6 +49,21 @@ the free-text audience and channel fields available for sharper notes.
 - exposure and signal forms can carry event-specific tags
 - MCP exposes tags through `betfolio://tags` and the `set_hypothesis_tags` tool
 
+## Playbook Extraction
+
+Playbooks turn a successful channel, offer, pricing test, or launch move into a
+recipe that can be reused on another bet.
+
+- seeded default playbooks stay read-only and available on fresh workspaces
+- extracted playbooks link back to their source bet, active hypothesis, and
+  optional exposure or signal
+- extraction copies the active hypothesis tags unless replacement tags are
+  provided
+- applied playbooks are recorded as notes against the bet's active hypothesis
+- the web UI exposes playbooks at `/playbooks` and from bet detail
+- MCP exposes extraction through `extract_win`, application through
+  `apply_playbook`, and read context through `betfolio://playbooks`
+
 ## Useful Commands
 
 ```bash
