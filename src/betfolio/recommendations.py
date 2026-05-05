@@ -1,11 +1,14 @@
 # mypy: disable-error-code=attr-defined
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from betfolio.db import row_to_dict
 from betfolio.domain_types import now_iso
 from betfolio.errors import ValidationError
+
+if TYPE_CHECKING:
+    from betfolio.db import Database as DatabaseType
 
 SIGNAL_SCORES = {"high": 45, "medium": 25, "low": 5}
 MAX_PER_BET = 3
@@ -13,6 +16,9 @@ MAX_RECOMMENDATIONS = 24
 
 
 class RecommendationsMixin:
+    if TYPE_CHECKING:
+        db: DatabaseType
+
     def recommendations(
         self,
         filters: dict[str, Any] | None = None,

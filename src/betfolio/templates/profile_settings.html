@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="masthead split">
+  <div>
+    <p class="kicker">Public portfolio</p>
+    <h1>Profile settings</h1>
+    <p class="lede">Choose what can become a public distribution surface.</p>
+  </div>
+  {% if profile.public_path %}
+    <a class="panel profile-link" href="{{ profile.public_path }}">View {{ profile.public_path }}</a>
+  {% endif %}
+</section>
+
+{% if error %}
+  <p class="notice danger">{{ error }}</p>
+{% endif %}
+
+<form class="panel profile-form" method="post" action="/profile">
+  <label>Handle <input name="handle" value="{{ profile.handle }}" placeholder="sergey"></label>
+  <label>Display name <input name="display_name" value="{{ profile.display_name }}" placeholder="Sergey Parfenyuk"></label>
+  <label>Bio <textarea name="bio" placeholder="Small bets, shipping in public.">{{ profile.bio }}</textarea></label>
+  <label>Links
+    <textarea name="links" placeholder="X | https://x.com/example&#10;Site | https://example.com">{{ profile.links_text }}</textarea>
+  </label>
+  <label class="checkbox-line">
+    <input type="checkbox" name="public_enabled" {% if profile.public_enabled %}checked{% endif %}>
+    Enable public profile
+  </label>
+  <button type="submit">Save profile</button>
+</form>
+{% endblock %}

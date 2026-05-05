@@ -1,13 +1,19 @@
 # mypy: disable-error-code=attr-defined
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from betfolio.domain_types import DECISION_TYPES, SIGNAL_WEIGHTS, STAGES, now_iso
 from betfolio.errors import BetfolioError, ValidationError
 
+if TYPE_CHECKING:
+    from betfolio.db import Database as DatabaseType
+
 
 class LedgerMixin:
+    if TYPE_CHECKING:
+        db: DatabaseType
+
     def advance_stage(self, slug: str, stage: str) -> dict[str, Any]:
         if stage not in STAGES:
             raise ValidationError("Unknown stage.", ["stage"])

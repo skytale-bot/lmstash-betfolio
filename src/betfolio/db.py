@@ -145,6 +145,16 @@ CREATE TABLE IF NOT EXISTS dismissed_recommendation_nudges (
     dismissed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expires_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS portfolio_profiles (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    handle TEXT NOT NULL DEFAULT '',
+    display_name TEXT NOT NULL DEFAULT '',
+    bio TEXT NOT NULL DEFAULT '',
+    links TEXT NOT NULL DEFAULT '[]',
+    public_enabled INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -261,9 +271,29 @@ class Database:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS portfolio_profiles (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                handle TEXT NOT NULL DEFAULT '',
+                display_name TEXT NOT NULL DEFAULT '',
+                bio TEXT NOT NULL DEFAULT '',
+                links TEXT NOT NULL DEFAULT '[]',
+                public_enabled INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
         self._backfill_playbook_slugs(conn)
         conn.execute("UPDATE playbooks SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL")
         conn.execute("UPDATE playbooks SET updated_at = CURRENT_TIMESTAMP WHERE updated_at IS NULL")
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO portfolio_profiles
+                (id, handle, display_name, bio, links, public_enabled)
+            VALUES (1, '', '', '', '[]', 0)
+            """
+        )
 
     def _add_column_if_missing(
         self,

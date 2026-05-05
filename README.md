@@ -88,6 +88,21 @@ Nudges turn flywheel memory into the next distribution move.
   `betfolio://today`, and supports `dismiss_recommendation_nudge` and
   `apply_recommendation_nudge`
 
+## Public Portfolio
+
+The public portfolio turns selected bets into a lightweight distribution surface.
+
+- edit profile settings at `/profile`
+- enable the profile before `/u/{handle}` is public
+- bet visibility controls what appears publicly:
+  - `private` stays hidden
+  - `teaser` shows a limited public card
+  - `build-log` marks the bet for public build-log use without publishing entries yet
+  - `public` shows public-safe audience, pain, channel, price, tags, and decision type
+- exposure notes, signal notes, raw references, next actions, and archived pivot history
+  stay private
+- build-log entry publishing, custom domains, and social posting are not included yet
+
 ## Useful Commands
 
 ```bash

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from betfolio.db import Database, row_to_dict
+from betfolio.db import row_to_dict
 from betfolio.errors import BetfolioError, NotFoundError, ValidationError
+
+if TYPE_CHECKING:
+    from betfolio.db import Database as DatabaseType
 
 TAG_KINDS = {"audience", "channel"}
 TAG_INPUT_FIELDS = {
@@ -14,7 +17,8 @@ TAG_INPUT_FIELDS = {
 
 
 class TaxonomyMixin:
-    db: Database
+    if TYPE_CHECKING:
+        db: DatabaseType
 
     def get_bet(self, slug: str) -> dict[str, Any]:
         raise NotImplementedError

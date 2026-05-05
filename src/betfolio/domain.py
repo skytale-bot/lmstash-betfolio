@@ -3,11 +3,12 @@ from __future__ import annotations
 from typing import Any
 
 from betfolio.db import Database, row_to_dict
-from betfolio.domain_types import HYPOTHESIS_FIELDS, now_iso, slugify
+from betfolio.domain_types import HYPOTHESIS_FIELDS, VISIBILITY_STATES, now_iso, slugify
 from betfolio.errors import BetfolioError, NotFoundError, ValidationError
 from betfolio.hypotheses import HypothesisMixin
 from betfolio.ledger import LedgerMixin
 from betfolio.playbooks import PlaybookMixin
+from betfolio.public_profiles import PublicProfileMixin
 from betfolio.recommendations import RecommendationsMixin
 from betfolio.reporting import ReportingMixin
 from betfolio.taxonomy import TaxonomyMixin
@@ -19,6 +20,7 @@ class BetfolioService(
     LedgerMixin,
     PlaybookMixin,
     RecommendationsMixin,
+    PublicProfileMixin,
     ReportingMixin,
 ):
     def __init__(self, db: Database) -> None:
@@ -143,6 +145,11 @@ class BetfolioService(
             if value in {None, ""}:
                 return None if key == "build_budget" else 0
             return int(value)
+        if key == "visibility":
+            visibility = "private" if value in {None, ""} else str(value).strip()
+            if visibility not in VISIBILITY_STATES:
+                raise ValidationError("Bet visibility is invalid.", ["visibility"])
+            return visibility
         if value is None:
             return ""
         return str(value).strip()

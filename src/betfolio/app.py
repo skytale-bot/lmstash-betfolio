@@ -19,6 +19,7 @@ from betfolio.mcp_playbooks import register_playbook_tools
 from betfolio.mcp_recommendations import register_recommendation_tools
 from betfolio.web_flywheel import register_flywheel_routes
 from betfolio.web_playbooks import register_playbook_routes
+from betfolio.web_public import register_public_routes
 from betfolio.web_recommendations import register_recommendation_routes
 
 PACKAGE_DIR = Path(__file__).parent
@@ -376,6 +377,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
     register_playbook_routes(mcp, service, templates, _detail_response)
     register_recommendation_routes(mcp, service)
     register_flywheel_routes(mcp, service, templates)
+    register_public_routes(mcp, service, templates)
 
     @mcp.custom_route("/static/styles.css", methods=["GET"])
     async def styles(request: Request) -> FileResponse:

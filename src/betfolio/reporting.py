@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from betfolio.db import row_to_dict
 from betfolio.domain_types import (
@@ -13,8 +13,14 @@ from betfolio.domain_types import (
     slugify,
 )
 
+if TYPE_CHECKING:
+    from betfolio.db import Database as DatabaseType
+
 
 class ReportingMixin:
+    if TYPE_CHECKING:
+        db: DatabaseType
+
     def list_bets(self) -> list[dict[str, Any]]:
         with self.db.connect() as conn:
             rows = conn.execute("SELECT * FROM bets ORDER BY created_at DESC, id DESC").fetchall()

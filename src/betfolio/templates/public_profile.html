@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ profile.display_name or profile.handle }} / Betfolio</title>
+    <link rel="stylesheet" href="/static/public.css">
+  </head>
+  <body>
+    <main class="public-shell">
+      <section class="public-hero">
+        <p class="eyebrow">Small bets portfolio</p>
+        <h1>{{ profile.display_name or profile.handle }}</h1>
+        {% if profile.bio %}
+          <p class="bio">{{ profile.bio }}</p>
+        {% endif %}
+        {% if profile.links %}
+          <nav class="public-links" aria-label="Profile links">
+            {% for link in profile.links %}
+              <a href="{{ link.url }}">{{ link.label }}</a>
+            {% endfor %}
+          </nav>
+        {% endif %}
+      </section>
+
+      {% if not has_bets %}
+        <section class="public-empty">
+          <h2>No public bets yet</h2>
+          <p>Private portfolio work stays hidden until selected for publishing.</p>
+        </section>
+      {% endif %}
+
+      {% for section, title in [("live", "Live"), ("building", "Building"), ("parked", "Parked")] %}
+        {% set bets = sections[section] %}
+        {% if bets %}
+          <section class="public-section">
+            <h2>{{ title }}</h2>
+            <div class="public-grid">
+              {% for bet in bets %}
+                <article class="public-card {{ bet.visibility }}">
+                  <p class="card-meta">{{ bet.stage }} / {{ bet.status }}</p>
+                  <h3>{{ bet.name }}</h3>
+                  <p>{{ bet.summary }}</p>
+                  {% if bet.visibility == "public" %}
+                    {% if bet.pain %}<p class="card-detail">{{ bet.pain }}</p>{% endif %}
+                    <dl>
+                      {% if bet.audience %}
+                        <div><dt>Audience</dt><dd>{{ bet.audience }}</dd></div>
+                      {% endif %}
+                      {% if bet.primary_channel %}
+                        <div><dt>Channel</dt><dd>{{ bet.primary_channel }}</dd></div>
+                      {% endif %}
+                      {% if bet.price_hypothesis %}
+                        <div><dt>Price</dt><dd>{{ bet.price_hypothesis }}</dd></div>
+                      {% endif %}
+                      {% if bet.decision %}
+                        <div><dt>Decision</dt><dd>{{ bet.decision.decision_type }}</dd></div>
+                      {% endif %}
+                    </dl>
+                    {% if bet.tags %}
+                      <div class="public-tags">
+                        {% for tag in bet.tags %}
+                          <span>#{{ tag.slug }}</span>
+                        {% endfor %}
+                      </div>
+                    {% endif %}
+                  {% elif bet.visibility == "build-log" %}
+                    <p class="card-note">Build log selected; entries not published yet.</p>
+                  {% endif %}
+                </article>
+              {% endfor %}
+            </div>
+          </section>
+        {% endif %}
+      {% endfor %}
+    </main>
+  </body>
+</html>

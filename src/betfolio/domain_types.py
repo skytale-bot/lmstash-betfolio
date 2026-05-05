@@ -16,6 +16,8 @@ STAGES = [
 ]
 BUILD_FOCUSED_STAGES = {"tiny-build", "launch", "signal"}
 SIGNAL_WEIGHTS = {"low", "medium", "high"}
+VISIBILITY_STATES = ("private", "teaser", "build-log", "public")
+PUBLIC_VISIBILITY_STATES = {"teaser", "build-log", "public"}
 DECISION_TYPES = {
     "kill": "closed",
     "park": "parked",
@@ -47,3 +49,14 @@ def now_iso() -> str:
 def slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return slug or "bet"
+
+
+def public_safe_visibility(value: str | None) -> str:
+    visibility = (value or "").strip()
+    if visibility in VISIBILITY_STATES:
+        return visibility
+    return "private"
+
+
+def is_public_visibility(value: str | None) -> bool:
+    return public_safe_visibility(value) in PUBLIC_VISIBILITY_STATES

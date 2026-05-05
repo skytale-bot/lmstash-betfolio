@@ -2,14 +2,20 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from betfolio.db import row_to_dict
 from betfolio.domain_types import now_iso, slugify
 from betfolio.errors import BetfolioError, NotFoundError, ValidationError
 
+if TYPE_CHECKING:
+    from betfolio.db import Database as DatabaseType
+
 
 class PlaybookMixin:
+    if TYPE_CHECKING:
+        db: DatabaseType
+
     def create_playbook(
         self,
         name: str,

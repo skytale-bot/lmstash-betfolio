@@ -1,14 +1,20 @@
 # mypy: disable-error-code=attr-defined
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from betfolio.db import row_to_dict
 from betfolio.domain_types import HYPOTHESIS_FIELDS, now_iso
 from betfolio.errors import BetfolioError, NotFoundError, ValidationError
 
+if TYPE_CHECKING:
+    from betfolio.db import Database as DatabaseType
+
 
 class HypothesisMixin:
+    if TYPE_CHECKING:
+        db: DatabaseType
+
     def get_bet(self, slug: str) -> dict[str, Any]:
         raise NotImplementedError
 
