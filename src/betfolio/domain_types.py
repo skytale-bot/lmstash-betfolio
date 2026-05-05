@@ -16,6 +16,17 @@ STAGES = [
 ]
 BUILD_FOCUSED_STAGES = {"tiny-build", "launch", "signal"}
 SIGNAL_WEIGHTS = {"low", "medium", "high"}
+MONEY_SIGNAL_KINDS = {
+    "revenue",
+    "preorder",
+    "paid",
+    "paid-pilot",
+    "subscription",
+    "paid-consulting",
+}
+MONEY_CLOCK_FRESH_DAYS = 14
+MONEY_CLOCK_COOLING_DAYS = 30
+MONEY_CLOCK_LIMIT = 20
 VISIBILITY_STATES = ("private", "teaser", "build-log", "public")
 PUBLIC_VISIBILITY_STATES = {"teaser", "build-log", "public"}
 BUILD_LOG_STATUSES = ("draft", "published", "unpublished")

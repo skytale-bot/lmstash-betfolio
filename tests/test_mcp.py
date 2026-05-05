@@ -127,6 +127,47 @@ async def test_mcp_logs_build_session_and_resources_include_ratio(mcp_server):
 
 
 @pytest.mark.asyncio
+async def test_mcp_resources_include_money_signal_clocks_and_preserve_pivot(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "MCP Paid Clock"})
+        await client.call_tool(
+            "record_signal",
+            {"slug": "mcp-paid-clock", "kind": "revenue", "value": "$19", "source": "Stripe"},
+        )
+        await client.call_tool("create_bet", {"name": "MCP Pivot Clock"})
+        await client.call_tool(
+            "record_signal",
+            {"slug": "mcp-pivot-clock", "kind": "preorder", "value": "$49"},
+        )
+        await client.call_tool(
+            "pivot_bet",
+            {
+                "slug": "mcp-pivot-clock",
+                "pivot_reason": "New buyer",
+                "fields": {"audience": "operators"},
+            },
+        )
+        today = await client.read_resource("betfolio://today")
+        paid_resource = await client.read_resource("betfolio://bets/mcp-paid-clock")
+        pivot_resource = await client.read_resource("betfolio://bets/mcp-pivot-clock")
+
+    today_payload = json.loads(today[0].text)
+    paid_payload = json.loads(paid_resource[0].text)
+    pivot_payload = json.loads(pivot_resource[0].text)
+    today_paid = next(
+        item for item in today_payload["items"] if item["bet"]["slug"] == "mcp-paid-clock"
+    )
+
+    assert today_paid["money_signal_clock"]["status"] == "fresh"
+    assert paid_payload["money_signal_clock"]["last_money_signal_summary"] == (
+        "revenue $19 from Stripe"
+    )
+    assert pivot_payload["money_signal_clock"]["status"] == "missing"
+    assert not _contains_key(paid_payload["money_signal_clock"], "id")
+    assert not _contains_key(pivot_payload["money_signal_clock"], "id")
+
+
+@pytest.mark.asyncio
 async def test_mcp_tags_resource_and_hypothesis_tool(mcp_server):
     async with Client(mcp_server) as client:
         await client.call_tool("create_bet", {"name": "Tagged MCP"})

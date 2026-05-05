@@ -9,6 +9,7 @@ from betfolio.domain_types import HYPOTHESIS_FIELDS, VISIBILITY_STATES, now_iso,
 from betfolio.errors import BetfolioError, NotFoundError, ValidationError
 from betfolio.hypotheses import HypothesisMixin
 from betfolio.ledger import LedgerMixin
+from betfolio.money_clocks import MoneySignalClockMixin
 from betfolio.playbooks import PlaybookMixin
 from betfolio.public_profiles import PublicProfileMixin
 from betfolio.recommendations import RecommendationsMixin
@@ -22,6 +23,7 @@ class BetfolioService(
     LedgerMixin,
     BuildLogMixin,
     BuildSessionMixin,
+    MoneySignalClockMixin,
     PlaybookMixin,
     RecommendationsMixin,
     PublicProfileMixin,

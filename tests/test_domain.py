@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from betfolio.app import create_service
@@ -207,6 +209,71 @@ def test_revenue_signal_defaults_to_high(service):
     result = service.record_signal("paid-signal", kind="revenue", value="$10")
 
     assert result["signal"]["weight"] == "high"
+
+
+def test_money_signal_clock_tracks_paid_signals_and_ignores_soft_signals(service):
+    service.create_bet("Money Clock")
+    service.record_signal("money-clock", kind="signup", weight="high")
+    missing = service.money_signal_clock("money-clock")
+
+    revenue = service.record_signal("money-clock", kind="revenue", value="$10", source="Stripe")
+    clock = service.money_signal_clock("money-clock")
+
+    assert missing["status"] == "missing"
+    assert clock["status"] == "fresh"
+    assert clock["days_since_last_money_signal"] == 0
+    assert clock["last_money_signal"] == {
+        "kind": "revenue",
+        "weight": "high",
+        "source": "Stripe",
+        "value": "$10",
+        "occurred_at": revenue["signal"]["occurred_at"],
+    }
+    assert clock["last_money_signal_summary"] == "revenue $10 from Stripe"
+    assert not _contains_key(clock, "id")
+
+
+def test_money_signal_clock_statuses_and_portfolio_order(service):
+    old = (datetime.now(UTC) - timedelta(days=45)).isoformat()
+    cooling = (datetime.now(UTC) - timedelta(days=20)).isoformat()
+    service.create_bet("Stale Money")
+    service.create_bet("Cooling Money")
+    service.create_bet("Missing Money")
+    service.create_bet("Other Money")
+
+    service.record_signal("stale-money", kind="preorder", value="$49", occurred_at=old)
+    service.record_signal("cooling-money", kind="paid-pilot", value="$500", occurred_at=cooling)
+    service.record_signal("other-money", kind="subscription", value="$19")
+
+    stale = service.money_signal_clock("stale-money")
+    cooling_clock = service.money_signal_clock("cooling-money")
+    clocks = service.money_signal_clocks(limit=3)
+
+    assert stale["status"] == "stale"
+    assert stale["days_since_last_money_signal"] >= 44
+    assert "Seek paid proof" in stale["next_action"]
+    assert cooling_clock["status"] == "cooling"
+    assert "pricing test" in cooling_clock["next_action"]
+    assert {clock["bet"]["slug"] for clock in clocks} == {
+        "missing-money",
+        "stale-money",
+        "cooling-money",
+    }
+
+
+def test_money_signal_clock_keeps_hypothesis_boundary_after_pivot(service):
+    service.create_bet("Money Pivot")
+    first = service.record_signal("money-pivot", kind="revenue", value="$29")
+
+    service.pivot_bet("money-pivot", pivot_reason="New buyer", audience="operators")
+    after_pivot = service.money_signal_clock("money-pivot")
+    second = service.record_signal("money-pivot", kind="preorder", value="$99")
+    after_new_signal = service.money_signal_clock("money-pivot")
+
+    assert first["signal"]["hypothesis_id"] != second["signal"]["hypothesis_id"]
+    assert after_pivot["status"] == "missing"
+    assert after_new_signal["status"] == "fresh"
+    assert after_new_signal["last_money_signal"]["kind"] == "preorder"
 
 
 def test_decision_updates_status(service):

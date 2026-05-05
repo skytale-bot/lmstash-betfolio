@@ -359,6 +359,31 @@ button,
   margin: 6px 0 0;
 }
 
+.money-clock {
+  margin-top: 14px;
+  border-left: 4px solid var(--accent-2);
+  background: color-mix(in oklch, var(--panel) 88%, white);
+  padding: 10px 12px;
+}
+
+.money-clock.missing,
+.money-clock.stale {
+  border-color: var(--accent);
+}
+
+.money-clock.cooling {
+  border-color: #9b6b14;
+}
+
+.money-clock strong {
+  display: block;
+  text-transform: uppercase;
+}
+
+.money-clock p {
+  margin: 6px 0 0;
+}
+
 .playbook-list {
   display: grid;
   gap: 16px;

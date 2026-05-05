@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 from starlette.testclient import TestClient
 
 
@@ -161,6 +163,66 @@ def test_today_renders_build_marketing_ratio_warning(web_app):
     assert "180 build minutes and 0 exposures" in response.text
     assert "Send ten DMs" in response.text
     assert response.text.index("Ratio Warning") < response.text.index("Balanced Ratio")
+
+
+def test_today_renders_money_signal_clocks_and_keeps_existing_context(web_app):
+    old = (datetime.now(UTC) - timedelta(days=45)).isoformat()
+    service = web_app.state.betfolio_service
+    service.create_bet("Stale Clock", next_marketing_action="Ask for paid pilot")
+    service.create_bet("Missing Clock", next_marketing_action="Ask for preorder")
+    service.record_signal("stale-clock", kind="revenue", value="$19", occurred_at=old)
+    service.log_build_session("stale-clock", minutes=180, summary="Built too much")
+    client = TestClient(web_app)
+
+    response = client.get("/today")
+
+    assert response.status_code == 200
+    assert "Money signal stale" in response.text
+    assert "Money signal missing" in response.text
+    assert "Seek paid proof this week" in response.text
+    assert "Ask for payment, preorder, or a paid pilot" in response.text
+    assert "Build/marketing warning" in response.text
+    assert "Ask for paid pilot" in response.text
+
+
+def test_detail_renders_money_signal_clock_and_active_hypothesis_boundary(web_app):
+    client = TestClient(web_app)
+    client.post("/bets", data={"name": "Money Detail", "slug": ""})
+    client.post(
+        "/bets/money-detail/signals",
+        data={
+            "kind": "revenue",
+            "source": "Stripe",
+            "notes": "",
+            "value": "$29",
+            "weight": "",
+        },
+    )
+    fresh = client.get("/bets/money-detail")
+    client.post(
+        "/bets/money-detail/pivot",
+        data={
+            "pivot_reason": "New segment",
+            "outcome": "",
+            "audience": "operators",
+            "audience_tags": "",
+            "pain": "",
+            "price_hypothesis": "",
+            "primary_channel": "",
+            "channel_tags": "",
+            "next_marketing_action": "",
+            "next_build_action": "",
+        },
+        follow_redirects=False,
+    )
+    missing = client.get("/bets/money-detail")
+
+    assert fresh.status_code == 200
+    assert "Money signal clock" in fresh.text
+    assert "revenue $29 from Stripe" in fresh.text
+    assert "Follow up and look for the next repeatable paid signal" in fresh.text
+    assert missing.status_code == 200
+    assert "No active-hypothesis money signal recorded" in missing.text
 
 
 def test_detail_edits_and_displays_tags(web_app):

@@ -88,6 +88,20 @@ Nudges turn flywheel memory into the next distribution move.
   `betfolio://today`, and supports `dismiss_recommendation_nudge` and
   `apply_recommendation_nudge`
 
+## Money Signal Clocks
+
+Money clocks keep paid evidence fresh instead of letting old revenue hide stale
+pricing proof.
+
+- accepted money signal kinds are `revenue`, `preorder`, `paid`, `paid-pilot`,
+  `subscription`, and `paid-consulting`
+- clocks are scoped to the active hypothesis, so a pivot starts a new paid
+  evidence clock without deleting older signals
+- `/today` and bet detail show `fresh`, `cooling`, `stale`, or `missing` clock
+  status with rationale and next action
+- `betfolio://today` and `betfolio://bets/{slug}` include the same bounded clock
+  context for ChatGPT triage
+
 ## Build/Marketing Ratio
 
 The ratio monitor makes builder bias visible before a bet drifts too far from

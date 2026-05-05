@@ -3,7 +3,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from betfolio.domain_types import DECISION_TYPES, SIGNAL_WEIGHTS, STAGES, now_iso
+from betfolio.domain_types import (
+    DECISION_TYPES,
+    MONEY_SIGNAL_KINDS,
+    SIGNAL_WEIGHTS,
+    STAGES,
+    now_iso,
+)
 from betfolio.errors import BetfolioError, ValidationError
 
 if TYPE_CHECKING:
@@ -98,9 +104,7 @@ class LedgerMixin:
         kind_value = kind.strip().lower()
         if not kind_value:
             raise ValidationError("Signal kind is required.", ["kind"])
-        weight_value = weight or (
-            "high" if kind_value in {"revenue", "preorder", "paid"} else "medium"
-        )
+        weight_value = weight or ("high" if kind_value in MONEY_SIGNAL_KINDS else "medium")
         if weight_value not in SIGNAL_WEIGHTS:
             raise ValidationError("Signal weight must be low, medium, or high.", ["weight"])
         with self.db.connect() as conn:

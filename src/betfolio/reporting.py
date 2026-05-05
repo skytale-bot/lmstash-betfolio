@@ -79,6 +79,7 @@ class ReportingMixin:
             signals = self.list_signals(bet["slug"], limit=1)
             decisions = self.list_decisions(bet["slug"], limit=1)
             build_marketing_ratio = self.build_marketing_ratio(bet["slug"])
+            money_signal_clock = self.money_signal_clock(bet["slug"])
             gate = self.stage_gate_status(bet, "tiny-build")
             reasons = []
             score = 0
@@ -107,6 +108,12 @@ class ReportingMixin:
             if build_marketing_ratio["status"] == "warning":
                 reasons.append("Build work outpacing marketing")
                 score += 55
+            if money_signal_clock["status"] in {"missing", "stale"}:
+                reasons.append("Money signal clock needs attention")
+                score += 45
+            elif money_signal_clock["status"] == "cooling":
+                reasons.append("Money signal cooling")
+                score += 15
             items.append(
                 {
                     "bet": bet,
@@ -119,6 +126,7 @@ class ReportingMixin:
                     "tags": hypothesis["tags"],
                     "recommendations": recommendations_by_bet.get(bet["slug"], []),
                     "build_marketing_ratio": build_marketing_ratio,
+                    "money_signal_clock": money_signal_clock,
                     "next_action": (
                         hypothesis["next_marketing_action"] or "Define the next marketing action"
                     ),
@@ -139,6 +147,7 @@ class ReportingMixin:
             "decisions": self.list_decisions(slug, limit=5),
             "build_sessions": self.list_build_sessions(slug, limit=10),
             "build_marketing_ratio": self.build_marketing_ratio(slug),
+            "money_signal_clock": self.money_signal_clock(slug),
             "build_log_entries": self.list_build_log_entries(slug, limit=20),
             "playbook_applications": self.list_playbook_applications(slug),
             "gate": {"ok": gate.ok, "missing": gate.missing},

@@ -81,6 +81,16 @@
       <span>{{ build_marketing_ratio.recent_exposure_count }} exposures</span>
       <span>{{ build_marketing_ratio.window_days }} days</span>
     </div>
+
+    <h2>Money signal clock</h2>
+    <div class="money-clock {{ money_signal_clock.status }}">
+      <strong>{{ money_signal_clock.status }}</strong>
+      <p>{{ money_signal_clock.rationale }}</p>
+      {% if money_signal_clock.last_money_signal_summary %}
+        <p>{{ money_signal_clock.last_money_signal_summary }}</p>
+      {% endif %}
+      <p>{{ money_signal_clock.next_action }}</p>
+    </div>
   </aside>
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/exposures">

@@ -26,6 +26,14 @@
             <span class="tag-chip">#{{ tag.slug }}</span>
           {% endfor %}
         </div>
+        <div class="money-clock {{ item.money_signal_clock.status }}">
+          <strong>Money signal {{ item.money_signal_clock.status }}</strong>
+          <p>{{ item.money_signal_clock.rationale }}</p>
+          {% if item.money_signal_clock.last_money_signal_summary %}
+            <p>{{ item.money_signal_clock.last_money_signal_summary }}</p>
+          {% endif %}
+          <p>{{ item.money_signal_clock.next_action }}</p>
+        </div>
         {% if item.recommendations %}
           <div class="nudge-list">
             {% for nudge in item.recommendations %}
