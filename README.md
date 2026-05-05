@@ -94,14 +94,20 @@ The public portfolio turns selected bets into a lightweight distribution surface
 
 - edit profile settings at `/profile`
 - enable the profile before `/u/{handle}` is public
+- create build-log drafts from bet detail manually or from recent exposure,
+  signal, and decision events
+- publish or unpublish build-log entries from bet detail without deleting history
 - bet visibility controls what appears publicly:
   - `private` stays hidden
   - `teaser` shows a limited public card
-  - `build-log` marks the bet for public build-log use without publishing entries yet
-  - `public` shows public-safe audience, pain, channel, price, tags, and decision type
+  - `build-log` shows published build-log entries without exposing full evidence
+  - `public` shows public-safe audience, pain, channel, price, tags, decision type,
+    and published build-log entries
 - exposure notes, signal notes, raw references, next actions, and archived pivot history
   stay private
-- build-log entry publishing, custom domains, and social posting are not included yet
+- source-event drafts copy only safe summaries; user-written public title/body is
+  the only copy shown publicly
+- custom domains and social posting are not included yet
 
 ## Useful Commands
 

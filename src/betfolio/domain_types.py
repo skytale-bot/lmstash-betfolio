@@ -18,6 +18,8 @@ BUILD_FOCUSED_STAGES = {"tiny-build", "launch", "signal"}
 SIGNAL_WEIGHTS = {"low", "medium", "high"}
 VISIBILITY_STATES = ("private", "teaser", "build-log", "public")
 PUBLIC_VISIBILITY_STATES = {"teaser", "build-log", "public"}
+BUILD_LOG_STATUSES = ("draft", "published", "unpublished")
+BUILD_LOG_SOURCE_TYPES = ("exposure", "signal", "decision")
 DECISION_TYPES = {
     "kill": "closed",
     "park": "parked",

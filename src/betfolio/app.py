@@ -17,6 +17,7 @@ from betfolio.db import Database
 from betfolio.domain import BetfolioError, BetfolioService, NotFoundError, ValidationError
 from betfolio.mcp_playbooks import register_playbook_tools
 from betfolio.mcp_recommendations import register_recommendation_tools
+from betfolio.web_build_logs import register_build_log_routes
 from betfolio.web_flywheel import register_flywheel_routes
 from betfolio.web_playbooks import register_playbook_routes
 from betfolio.web_public import register_public_routes
@@ -375,6 +376,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         return RedirectResponse(f"/bets/{slug}", status_code=303)
 
     register_playbook_routes(mcp, service, templates, _detail_response)
+    register_build_log_routes(mcp, service, _detail_response)
     register_recommendation_routes(mcp, service)
     register_flywheel_routes(mcp, service, templates)
     register_public_routes(mcp, service, templates)
@@ -483,6 +485,7 @@ def _detail_response(
     pivot_form: dict[str, Any] | None = None,
     extract_form: dict[str, Any] | None = None,
     application_form: dict[str, Any] | None = None,
+    build_log_form: dict[str, Any] | None = None,
 ) -> HTMLResponse:
     context = service.bet_context(slug)
     return templates.TemplateResponse(
@@ -492,9 +495,10 @@ def _detail_response(
             **context,
             "playbooks": service.list_playbooks(),
             "active": "bets",
-            "error": error,
+            "error": error or request.query_params.get("error"),
             "pivot_form": pivot_form or {},
             "extract_form": extract_form or {},
             "application_form": application_form or {},
+            "build_log_form": build_log_form or {},
         },
     )

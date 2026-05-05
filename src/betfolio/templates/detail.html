@@ -132,6 +132,38 @@
     <button type="submit">Record decision</button>
   </form>
 
+  <section class="panel build-log-panel">
+    <h2>Build log</h2>
+    <form method="post" action="/bets/{{ bet.slug }}/build-log">
+      <label>Public title <input name="title" value="{{ build_log_form.title or '' }}"></label>
+      <label>Public body <textarea name="body">{{ build_log_form.body or '' }}</textarea></label>
+      <button type="submit">Save draft</button>
+    </form>
+
+    <div class="build-log-list">
+      {% for entry in build_log_entries %}
+        <article class="build-log-entry">
+          <p class="entry-meta">{{ entry.status }}{% if entry.source_type %} / {{ entry.source_type }} #{{ entry.source_id }}{% endif %}</p>
+          <form method="post" action="/bets/{{ bet.slug }}/build-log/{{ entry.id }}/update">
+            <label>Title <input name="title" value="{{ entry.title }}"></label>
+            <label>Body <textarea name="body">{{ entry.body }}</textarea></label>
+            <button type="submit">Update</button>
+          </form>
+          <div class="button-row">
+            <form method="post" action="/bets/{{ bet.slug }}/build-log/{{ entry.id }}/publish">
+              <button type="submit">Publish</button>
+            </form>
+            <form method="post" action="/bets/{{ bet.slug }}/build-log/{{ entry.id }}/unpublish">
+              <button type="submit">Unpublish</button>
+            </form>
+          </div>
+        </article>
+      {% else %}
+        <p>No build-log entries yet.</p>
+      {% endfor %}
+    </div>
+  </section>
+
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/extract-win">
     <h2>Extract win</h2>
     <label>Name <input name="name" value="{{ extract_form.name or '' }}" placeholder="SEO lead magnet loop"></label>
@@ -166,6 +198,12 @@
     <h3>Exposures</h3>
     {% for exposure in exposures %}
       <p><strong>{{ exposure.channel }}</strong> {{ exposure.count }} / {{ exposure.occurred_at }}</p>
+      <form class="inline-action" method="post" action="/bets/{{ bet.slug }}/build-log/source">
+        <input type="hidden" name="source_type" value="exposure">
+        <input type="hidden" name="source_id" value="{{ exposure.id }}">
+        <button type="submit">Draft build log</button>
+        <button type="submit" name="publish" value="on">Publish build log</button>
+      </form>
       {% if exposure.tags %}
         <div class="chips mini-chips">
           {% for tag in exposure.tags %}
@@ -179,6 +217,12 @@
     <h3>Signals</h3>
     {% for signal in signals %}
       <p><strong>{{ signal.kind }}</strong> {{ signal.weight }} / {{ signal.occurred_at }}</p>
+      <form class="inline-action" method="post" action="/bets/{{ bet.slug }}/build-log/source">
+        <input type="hidden" name="source_type" value="signal">
+        <input type="hidden" name="source_id" value="{{ signal.id }}">
+        <button type="submit">Draft build log</button>
+        <button type="submit" name="publish" value="on">Publish build log</button>
+      </form>
       {% if signal.tags %}
         <div class="chips mini-chips">
           {% for tag in signal.tags %}
@@ -188,6 +232,18 @@
       {% endif %}
     {% else %}
       <p>No signal yet.</p>
+    {% endfor %}
+    <h3>Decisions</h3>
+    {% for decision in decisions %}
+      <p><strong>{{ decision.decision_type }}</strong> {{ decision.decided_at }}</p>
+      <form class="inline-action" method="post" action="/bets/{{ bet.slug }}/build-log/source">
+        <input type="hidden" name="source_type" value="decision">
+        <input type="hidden" name="source_id" value="{{ decision.id }}">
+        <button type="submit">Draft build log</button>
+        <button type="submit" name="publish" value="on">Publish build log</button>
+      </form>
+    {% else %}
+      <p>No decision yet.</p>
     {% endfor %}
     <h3>Playbooks</h3>
     {% for playbook in playbooks %}

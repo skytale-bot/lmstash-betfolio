@@ -97,6 +97,55 @@ def test_public_profile_visibility_levels_bound_card_detail(web_app):
     assert "$49/mo" in page.text
 
 
+def test_public_profile_renders_only_allowed_published_build_logs(web_app):
+    service = web_app.state.betfolio_service
+    service.update_public_profile("sergey", display_name="Sergey", public_enabled=True)
+    service.create_bet("Build Log Bet", visibility="build-log")
+    service.create_bet("Public Log Bet", visibility="public")
+    service.create_bet("Teaser Log Bet", visibility="teaser")
+    service.create_bet("Private Log Bet", visibility="private")
+    service.create_build_log_entry(
+        "build-log-bet",
+        title="Published build note",
+        body="Public build body",
+        status="published",
+    )
+    service.create_build_log_entry(
+        "build-log-bet",
+        title="Draft build note",
+        body="Draft body",
+    )
+    service.create_build_log_entry(
+        "public-log-bet",
+        title="Published public note",
+        body="Public visibility body",
+        status="published",
+    )
+    service.create_build_log_entry(
+        "teaser-log-bet",
+        title="Hidden teaser note",
+        body="Teaser body",
+        status="published",
+    )
+    service.create_build_log_entry(
+        "private-log-bet",
+        title="Hidden private note",
+        body="Private body",
+        status="published",
+    )
+    client = TestClient(web_app)
+
+    page = client.get("/u/sergey")
+
+    assert "Published build note" in page.text
+    assert "Public build body" in page.text
+    assert "Published public note" in page.text
+    assert "Public visibility body" in page.text
+    assert "Draft build note" not in page.text
+    assert "Hidden teaser note" not in page.text
+    assert "Hidden private note" not in page.text
+
+
 def test_profile_settings_save_and_validation_preserve_form_data(web_app):
     client = TestClient(web_app)
 

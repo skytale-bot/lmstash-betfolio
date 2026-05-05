@@ -218,6 +218,107 @@ def test_decision_updates_status(service):
     assert result["bet"]["stage"] == "decision"
 
 
+def test_build_log_source_conversion_redacts_private_fields(service):
+    service.create_bet("Public Source")
+    exposure = service.log_exposure(
+        "public-source",
+        channel="reddit",
+        reference="https://private.example/ref",
+        notes="private exposure note",
+        count=3,
+    )
+    signal = service.record_signal(
+        "public-source",
+        kind="signup",
+        source="private source text",
+        notes="private signal note",
+        value="12 waitlist joins",
+        weight="high",
+    )
+    decision = service.decide_bet(
+        "public-source",
+        decision_type="iterate",
+        reason="private decision reason",
+    )
+
+    exposure_entry = service.create_build_log_from_source(
+        "public-source",
+        "exposure",
+        exposure["exposure"]["id"],
+    )
+    signal_entry = service.create_build_log_from_source(
+        "public-source",
+        "signal",
+        signal["signal"]["id"],
+    )
+    decision_entry = service.create_build_log_from_source(
+        "public-source",
+        "decision",
+        decision["decision"]["id"],
+    )
+    rendered = str([exposure_entry, signal_entry, decision_entry])
+
+    assert exposure_entry["source_type"] == "exposure"
+    assert "reddit" in exposure_entry["body"]
+    assert "12 waitlist joins" in signal_entry["body"]
+    assert "iterate" in decision_entry["body"]
+    assert "private exposure note" not in rendered
+    assert "https://private.example/ref" not in rendered
+    assert "private source text" not in rendered
+    assert "private signal note" not in rendered
+    assert "private decision reason" not in rendered
+
+
+def test_build_log_validates_source_ownership_and_state(service):
+    service.create_bet("Source Owner")
+    service.create_bet("Other Owner")
+    other_exposure = service.log_exposure("other-owner", channel="x")
+
+    with pytest.raises(ValidationError) as missing:
+        service.create_build_log_entry("source-owner", title="", body="")
+    with pytest.raises(ValidationError) as bad_type:
+        service.create_build_log_entry(
+            "source-owner",
+            title="Public",
+            body="Body",
+            source_type="pivot",
+            source_id=1,
+        )
+    with pytest.raises(ValidationError) as wrong_bet:
+        service.create_build_log_entry(
+            "source-owner",
+            title="Public",
+            body="Body",
+            source_type="exposure",
+            source_id=other_exposure["exposure"]["id"],
+        )
+
+    entry = service.create_build_log_entry("source-owner", title="Public", body="Body")
+    published = service.publish_build_log_entry("source-owner", entry["id"])
+    unpublished = service.unpublish_build_log_entry("source-owner", entry["id"])
+
+    assert {"title", "body"} <= set(missing.value.missing)
+    assert "source_type" in bad_type.value.missing
+    assert "source_id" in wrong_bet.value.missing
+    assert entry["status"] == "draft"
+    assert published["status"] == "published"
+    assert published["published_at"] is not None
+    assert unpublished["status"] == "unpublished"
+    assert unpublished["published_at"] is None
+
+
+def test_build_log_entry_keeps_creation_hypothesis_after_pivot(service):
+    service.create_bet("Log Pivot")
+    entry = service.create_build_log_entry("log-pivot", title="First public note", body="Body")
+
+    service.pivot_bet("log-pivot", pivot_reason="Sharper buyer", audience="operators")
+    entries = service.list_build_log_entries("log-pivot")
+    active = service.get_active_hypothesis("log-pivot")
+
+    assert entries[0]["hypothesis_id"] == entry["hypothesis_id"]
+    assert entries[0]["hypothesis_id"] != active["id"]
+
+
 def test_default_playbooks_are_seeded(service):
     playbooks = service.list_playbooks()
 

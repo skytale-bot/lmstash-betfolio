@@ -49,7 +49,8 @@ a {
 
 h1,
 h2,
-h3 {
+h3,
+h4 {
   font-family: "Iowan Old Style", Georgia, serif;
   letter-spacing: 0;
 }
@@ -144,4 +145,22 @@ dd {
 .card-note {
   border-top: 1px solid var(--line);
   padding-top: 12px;
+}
+
+.public-build-log {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.public-build-log article {
+  border-left: 3px solid var(--accent);
+  padding-left: 12px;
+}
+
+.public-build-log h4 {
+  margin: 0;
+  font-size: 1.15rem;
 }

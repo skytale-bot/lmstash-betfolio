@@ -61,6 +61,65 @@ def test_detail_logs_exposure_and_signal(web_app):
     assert "revenue" in detail.text
 
 
+def test_detail_manages_build_log_entries_and_preserves_invalid_form(web_app):
+    client = TestClient(web_app)
+    client.post("/bets", data={"name": "Build Log Web", "slug": ""})
+    service = web_app.state.betfolio_service
+
+    invalid = client.post(
+        "/bets/build-log-web/build-log",
+        data={"title": "", "body": "Typed body"},
+    )
+    created = client.post(
+        "/bets/build-log-web/build-log",
+        data={"title": "Public update", "body": "Public body"},
+        follow_redirects=False,
+    )
+    entry = service.list_build_log_entries("build-log-web")[0]
+    published = client.post(
+        f"/bets/build-log-web/build-log/{entry['id']}/publish",
+        follow_redirects=False,
+    )
+    detail = client.get("/bets/build-log-web")
+
+    assert invalid.status_code == 200
+    assert "Build-log entry needs title and body" in invalid.text
+    assert "Typed body" in invalid.text
+    assert created.status_code == 303
+    assert published.status_code == 303
+    assert "Public update" in detail.text
+    assert "published" in detail.text
+
+
+def test_detail_creates_build_log_draft_from_source_event(web_app):
+    client = TestClient(web_app)
+    client.post("/bets", data={"name": "Source Build Log", "slug": ""})
+    client.post(
+        "/bets/source-build-log/exposures",
+        data={
+            "channel": "reddit",
+            "audience": "",
+            "reference": "private ref",
+            "notes": "private note",
+            "count": "2",
+        },
+    )
+    service = web_app.state.betfolio_service
+    exposure = service.list_exposures("source-build-log")[0]
+
+    created = client.post(
+        "/bets/source-build-log/build-log/source",
+        data={"source_type": "exposure", "source_id": str(exposure["id"])},
+        follow_redirects=False,
+    )
+    detail = client.get("/bets/source-build-log")
+
+    assert created.status_code == 303
+    assert "Reached 2 people through reddit." in detail.text
+    assert "private note" not in detail.text
+    assert "private ref" not in detail.text
+
+
 def test_detail_edits_and_displays_tags(web_app):
     client = TestClient(web_app)
     client.post("/bets", data={"name": "Tagged Web", "slug": ""})

@@ -314,6 +314,36 @@ button,
   gap: 10px;
 }
 
+.build-log-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.build-log-entry {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.entry-meta {
+  margin: 0 0 8px;
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.button-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.inline-action {
+  max-width: 180px;
+  margin-bottom: 10px;
+}
+
 .playbook-list {
   display: grid;
   gap: 16px;

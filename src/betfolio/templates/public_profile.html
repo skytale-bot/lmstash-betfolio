@@ -64,6 +64,17 @@
                         {% endfor %}
                       </div>
                     {% endif %}
+                  {% endif %}
+                  {% if bet.build_log_entries %}
+                    <div class="public-build-log">
+                      {% for entry in bet.build_log_entries %}
+                        <article>
+                          <p class="card-meta">{{ entry.source_type or "build log" }} / {{ entry.published_at }}</p>
+                          <h4>{{ entry.title }}</h4>
+                          <p>{{ entry.body }}</p>
+                        </article>
+                      {% endfor %}
+                    </div>
                   {% elif bet.visibility == "build-log" %}
                     <p class="card-note">Build log selected; entries not published yet.</p>
                   {% endif %}

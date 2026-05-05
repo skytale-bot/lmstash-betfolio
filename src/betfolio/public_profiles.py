@@ -97,7 +97,12 @@ class PublicProfileMixin:
                     continue
                 hypothesis = self._decorate_hypothesis(conn, active)
                 decision = self._latest_public_decision(conn, bet["id"])
-                sections[section].append(self._public_bet_card(bet, hypothesis, decision))
+                build_log_entries = []
+                if public_safe_visibility(bet.get("visibility")) in {"build-log", "public"}:
+                    build_log_entries = self._public_build_log_entries_for_bet(conn, bet["id"])
+                sections[section].append(
+                    self._public_bet_card(bet, hypothesis, decision, build_log_entries)
+                )
         return {
             "profile": profile,
             "sections": sections,
@@ -179,6 +184,7 @@ class PublicProfileMixin:
         bet: dict[str, Any],
         hypothesis: dict[str, Any],
         decision: dict[str, Any] | None,
+        build_log_entries: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         visibility = public_safe_visibility(bet.get("visibility"))
         card = {
@@ -194,6 +200,7 @@ class PublicProfileMixin:
             "price_hypothesis": "",
             "tags": [],
             "decision": decision,
+            "build_log_entries": build_log_entries or [],
         }
         if visibility == "public":
             card.update(

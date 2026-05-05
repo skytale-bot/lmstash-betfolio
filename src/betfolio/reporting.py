@@ -132,6 +132,7 @@ class ReportingMixin:
             "exposures": self.list_exposures(slug, limit=5),
             "signals": self.list_signals(slug, limit=5),
             "decisions": self.list_decisions(slug, limit=5),
+            "build_log_entries": self.list_build_log_entries(slug, limit=20),
             "playbook_applications": self.list_playbook_applications(slug),
             "gate": {"ok": gate.ok, "missing": gate.missing},
             "tags": hypothesis["tags"],
