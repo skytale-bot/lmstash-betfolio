@@ -69,6 +69,10 @@
     <span>playbooks</span>
   </article>
   <article>
+    <strong>{{ flywheel.summary.asset_count }}</strong>
+    <span>assets</span>
+  </article>
+  <article>
     <strong>{{ flywheel.summary.application_count }}</strong>
     <span>applications</span>
   </article>
@@ -163,6 +167,24 @@
       </article>
     {% else %}
       <p>No archived hypothesis yet.</p>
+    {% endfor %}
+  </section>
+
+  <section class="panel flywheel-section">
+    <h2>Reusable assets</h2>
+    {% for asset in flywheel.reusable_assets %}
+      <article class="memory-row">
+        <strong>{{ asset.name }}</strong>
+        <span>{{ asset.kind }} / {{ asset.updated_at }}</span>
+        <p>{{ asset.summary or asset.reference_url }}</p>
+        <div class="chips mini-chips">
+          {% for tag in asset.tags %}
+            <span class="tag-chip">#{{ tag.slug }}</span>
+          {% endfor %}
+        </div>
+      </article>
+    {% else %}
+      <p>No reusable assets match.</p>
     {% endfor %}
   </section>
 

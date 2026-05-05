@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="masthead split">
+  <div>
+    <p class="kicker">Reusable material</p>
+    <h1>Asset library.</h1>
+    <p class="lede">Code, copy, pricing, launch, template, and research material that should make the next bet faster.</p>
+  </div>
+  <form class="new-bet filter-panel" method="get" action="/assets">
+    <label>Kind
+      <select name="kind">
+        <option value="">all kinds</option>
+        {% for kind in kinds %}
+          <option value="{{ kind }}" {% if filters.kind == kind %}selected{% endif %}>{{ kind }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Tag
+      <select name="tag">
+        <option value="">all tags</option>
+        {% for kind, items in tags.items() %}
+          {% for tag in items %}
+            <option value="{{ tag.slug }}" {% if filters.tag == tag.slug %}selected{% endif %}>#{{ tag.slug }}</option>
+          {% endfor %}
+        {% endfor %}
+      </select>
+    </label>
+    <div class="two">
+      <label>Status
+        <select name="status">
+          <option value="active" {% if filters.status == "active" %}selected{% endif %}>active</option>
+          <option value="archived" {% if filters.status == "archived" %}selected{% endif %}>archived</option>
+          <option value="all" {% if not filters.status %}selected{% endif %}>all</option>
+        </select>
+      </label>
+      <label>Source bet <input name="source_bet" value="{{ filters.source_bet or '' }}" placeholder="bet-slug"></label>
+    </div>
+    <label>Source playbook <input name="source_playbook" value="{{ filters.source_playbook or '' }}" placeholder="playbook-slug"></label>
+    <button type="submit">Filter</button>
+  </form>
+</section>
+
+{% if error %}
+  <p class="notice danger">{{ error }}</p>
+{% endif %}
+
+<section class="detail-grid">
+  <form class="panel" method="post" action="/assets">
+    <h2>Create asset</h2>
+    <label>Kind
+      <select name="kind">
+        {% for kind in kinds %}
+          <option value="{{ kind }}" {% if asset_form.kind == kind %}selected{% endif %}>{{ kind }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Name <input name="name" value="{{ asset_form.name or '' }}"></label>
+    <label>Summary <textarea name="summary">{{ asset_form.summary or '' }}</textarea></label>
+    <label>Content <textarea name="content">{{ asset_form.content or '' }}</textarea></label>
+    <label>Reference URL <input name="reference_url" value="{{ asset_form.reference_url or '' }}"></label>
+    <label>Audience tags <input name="audience_tags" value="{{ asset_form.audience_tags or '' }}" placeholder="solo founders, b2b SaaS"></label>
+    <label>Channel tags <input name="channel_tags" value="{{ asset_form.channel_tags or '' }}" placeholder="seo, direct outreach"></label>
+    <div class="two">
+      <label>Source bet <input name="source_bet_slug" value="{{ asset_form.source_bet_slug or '' }}"></label>
+      <label>Source playbook <input name="source_playbook_slug" value="{{ asset_form.source_playbook_slug or '' }}"></label>
+    </div>
+    <button type="submit">Create asset</button>
+  </form>
+
+  <section class="panel">
+    <h2>Assets</h2>
+    <div class="memory-list">
+      {% for asset in assets %}
+        <article class="memory-row">
+          <strong>{{ asset.name }}</strong>
+          <span>{{ asset.kind }} / {{ asset.status }}{% if asset.has_content %} / has content{% endif %}</span>
+          <p>{{ asset.summary or asset.reference_url }}</p>
+          {% if asset.reference_url %}
+            <a class="small-title" href="{{ asset.reference_url }}">{{ asset.reference_url }}</a>
+          {% endif %}
+          <div class="chips mini-chips">
+            {% for tag in asset.tags %}
+              <span class="tag-chip">#{{ tag.slug }}</span>
+            {% endfor %}
+          </div>
+          {% if asset.source.bet %}
+            <p>Source: {{ asset.source.bet|map(attribute='name')|join(', ') }}</p>
+          {% endif %}
+          <form method="post" action="/assets/{{ asset.slug }}/edit">
+            <label>Name <input name="name" value="{{ asset.name }}"></label>
+            <label>Kind
+              <select name="kind">
+                {% for kind in kinds %}
+                  <option value="{{ kind }}" {% if asset.kind == kind %}selected{% endif %}>{{ kind }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label>Summary <textarea name="summary">{{ asset.summary }}</textarea></label>
+            <label>Content <textarea name="content">{{ asset.content or '' }}</textarea></label>
+            <label>Reference URL <input name="reference_url" value="{{ asset.reference_url }}"></label>
+            <label>Status
+              <select name="status">
+                {% for status in statuses %}
+                  <option value="{{ status }}" {% if asset.status == status %}selected{% endif %}>{{ status }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label>Audience tags <input name="audience_tags" value="{{ asset.audience_tags|map(attribute='name')|join(', ') }}"></label>
+            <label>Channel tags <input name="channel_tags" value="{{ asset.channel_tags|map(attribute='name')|join(', ') }}"></label>
+            <button type="submit">Update asset</button>
+          </form>
+          <form method="post" action="/assets/{{ asset.slug }}/archive">
+            <button type="submit">Archive</button>
+          </form>
+        </article>
+      {% else %}
+        <p>No assets match.</p>
+      {% endfor %}
+    </div>
+  </section>
+</section>
+{% endblock %}

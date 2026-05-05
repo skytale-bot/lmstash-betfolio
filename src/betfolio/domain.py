@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from betfolio.assets import AssetMixin
 from betfolio.build_logs import BuildLogMixin
 from betfolio.build_sessions import BuildSessionMixin
 from betfolio.db import Database, row_to_dict
@@ -21,6 +22,7 @@ class BetfolioService(
     HypothesisMixin,
     TaxonomyMixin,
     LedgerMixin,
+    AssetMixin,
     BuildLogMixin,
     BuildSessionMixin,
     MoneySignalClockMixin,

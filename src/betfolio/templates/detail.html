@@ -222,8 +222,39 @@
     <button type="submit">Apply playbook</button>
   </form>
 
+  <form class="panel" method="post" action="/bets/{{ bet.slug }}/assets">
+    <h2>Create asset</h2>
+    <label>Kind
+      <select name="kind">
+        {% for value in ["code", "copy", "pricing", "launch", "template", "research", "other"] %}
+          <option value="{{ value }}" {% if asset_form.kind == value %}selected{% endif %}>{{ value }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Name <input name="name" value="{{ asset_form.name or '' }}"></label>
+    <label>Summary <textarea name="summary">{{ asset_form.summary or '' }}</textarea></label>
+    <label>Content <textarea name="content">{{ asset_form.content or '' }}</textarea></label>
+    <label>Reference URL <input name="reference_url" value="{{ asset_form.reference_url or '' }}"></label>
+    <label>Audience tags <input name="audience_tags" value="{% if asset_form.audience_tags is defined %}{{ asset_form.audience_tags }}{% else %}{{ active_hypothesis.audience_tags|map(attribute='name')|join(', ') }}{% endif %}"></label>
+    <label>Channel tags <input name="channel_tags" value="{% if asset_form.channel_tags is defined %}{{ asset_form.channel_tags }}{% else %}{{ active_hypothesis.channel_tags|map(attribute='name')|join(', ') }}{% endif %}"></label>
+    <button type="submit">Save asset</button>
+  </form>
+
   <section class="panel activity">
     <h2>Recent activity</h2>
+    <h3>Assets</h3>
+    {% for asset in assets %}
+      <p><strong>{{ asset.name }}</strong> {{ asset.kind }} / {{ asset.summary or asset.reference_url }}</p>
+      {% if asset.tags %}
+        <div class="chips mini-chips">
+          {% for tag in asset.tags %}
+            <span class="tag-chip">#{{ tag.slug }}</span>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% else %}
+      <p>No linked assets yet.</p>
+    {% endfor %}
     <h3>Exposures</h3>
     {% for exposure in exposures %}
       <p><strong>{{ exposure.channel }}</strong> {{ exposure.count }} / {{ exposure.occurred_at }}</p>

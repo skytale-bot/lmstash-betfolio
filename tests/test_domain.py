@@ -196,6 +196,70 @@ def test_exposures_and_signals_accept_tags(service):
     assert {tag["slug"] for tag in signal["signal"]["tags"]} == {"indie-hackers", "reddit"}
 
 
+def test_assets_preserve_source_tags_filters_and_archive_state(service):
+    service.create_bet("Asset Source", audience_tags=["solo founders"], channel_tags=["seo"])
+    exposure = service.log_exposure(
+        "asset-source",
+        channel="seo",
+        reference="private ref",
+        notes="private notes",
+    )
+
+    first = service.create_asset_for_bet(
+        "asset-source",
+        kind="copy",
+        name="Landing Hero",
+        summary="Hero copy that converted.",
+        content="Ship less. Sell sooner.",
+    )
+    second = service.create_asset(
+        kind="copy",
+        name="Landing Hero",
+        summary="Variant headline.",
+        audience_tags=["operators"],
+        channel_tags=["linkedin"],
+        source_links=[{"target_type": "exposure", "target_id": exposure["exposure"]["id"]}],
+    )
+
+    assert first["slug"] == "landing-hero"
+    assert second["slug"] == "landing-hero-2"
+    assert {tag["slug"] for tag in first["tags"]} == {"solo-founders", "seo"}
+    assert first["source"]["bet"][0]["slug"] == "asset-source"
+    assert service.list_assets({"kind": "copy", "tag": "seo"})[0]["slug"] == "landing-hero"
+    assert service.assets_for_bet("asset-source")[0]["slug"] == "landing-hero"
+    assert service.bet_context("asset-source")["assets"][0]["slug"] == "landing-hero"
+    assert any(asset["slug"] == "landing-hero" for asset in service.flywheel()["reusable_assets"])
+    assert "content" not in service.list_assets()[0]
+    assert service.get_asset("landing-hero")["content"] == "Ship less. Sell sooner."
+
+    service.edit_asset(
+        "landing-hero",
+        kind="pricing",
+        name="Landing Hero",
+        summary="Pricing anchor.",
+        content="$19/mo anchor.",
+        audience_tags=["devtools"],
+        channel_tags=["product hunt"],
+    )
+    edited = service.get_asset("landing-hero")
+    assert edited["kind"] == "pricing"
+    assert {tag["slug"] for tag in edited["tags"]} == {"devtools", "product-hunt"}
+
+    archived = service.archive_asset("landing-hero")
+    assert archived["status"] == "archived"
+    assert all(asset["slug"] != "landing-hero" for asset in service.list_assets())
+    assert service.list_assets({"status": "archived"})[0]["slug"] == "landing-hero"
+
+    with pytest.raises(ValidationError) as exc:
+        service.create_asset(
+            kind="copy",
+            name="Broken",
+            summary="Bad source",
+            source_links=[{"target_type": "unknown", "target_id": 1}],
+        )
+    assert "source_links" in exc.value.missing
+
+
 def test_log_exposure_updates_last_exposure(service):
     service.create_bet("Exposure Test")
     result = service.log_exposure("exposure-test", channel="reddit", count=3)

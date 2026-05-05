@@ -147,6 +147,75 @@ def test_detail_logs_build_session_and_preserves_invalid_form(web_app):
     assert "warning / 180 build minutes and 0 exposures" in detail.text
 
 
+def test_assets_page_manages_assets_and_filters(web_app):
+    client = TestClient(web_app)
+    service = web_app.state.betfolio_service
+    service.create_bet("Asset Web")
+
+    invalid = client.post(
+        "/assets",
+        data={"kind": "copy", "name": "", "summary": "", "content": "Typed content"},
+    )
+    created = client.post(
+        "/assets",
+        data={
+            "kind": "copy",
+            "name": "SEO Snippet",
+            "summary": "Snippet for SEO page.",
+            "content": "Use the exact search phrase.",
+            "reference_url": "",
+            "audience_tags": "founders",
+            "channel_tags": "seo",
+            "source_bet_slug": "asset-web",
+            "source_playbook_slug": "",
+        },
+        follow_redirects=False,
+    )
+    filtered = client.get("/assets?kind=copy&tag=seo")
+    archived = client.post("/assets/seo-snippet/archive", follow_redirects=False)
+    archived_page = client.get("/assets?status=archived")
+
+    assert invalid.status_code == 200
+    assert "Asset has missing or invalid fields" in invalid.text
+    assert "Typed content" in invalid.text
+    assert created.status_code == 303
+    assert "SEO Snippet" in filtered.text
+    assert "#seo" in filtered.text
+    assert archived.status_code == 303
+    assert "SEO Snippet" in archived_page.text
+
+
+def test_bet_detail_creates_linked_asset_and_preserves_invalid_form(web_app):
+    client = TestClient(web_app)
+    client.post("/bets", data={"name": "Detail Asset", "slug": ""})
+
+    invalid = client.post(
+        "/bets/detail-asset/assets",
+        data={"kind": "copy", "name": "", "summary": "", "content": "Draft body"},
+    )
+    created = client.post(
+        "/bets/detail-asset/assets",
+        data={
+            "kind": "template",
+            "name": "Outreach Template",
+            "summary": "DM copy for this bet.",
+            "content": "Saw your launch.",
+            "reference_url": "",
+            "audience_tags": "founders",
+            "channel_tags": "direct outreach",
+        },
+        follow_redirects=False,
+    )
+    detail = client.get("/bets/detail-asset")
+
+    assert invalid.status_code == 200
+    assert "Asset has missing or invalid fields" in invalid.text
+    assert "Draft body" in invalid.text
+    assert created.status_code == 303
+    assert "Outreach Template" in detail.text
+    assert "#direct-outreach" in detail.text
+
+
 def test_today_renders_build_marketing_ratio_warning(web_app):
     service = web_app.state.betfolio_service
     service.create_bet("Ratio Warning", next_marketing_action="Send ten DMs")

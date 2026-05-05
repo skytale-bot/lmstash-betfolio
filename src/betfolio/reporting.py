@@ -149,6 +149,7 @@ class ReportingMixin:
             "build_marketing_ratio": self.build_marketing_ratio(slug),
             "money_signal_clock": self.money_signal_clock(slug),
             "build_log_entries": self.list_build_log_entries(slug, limit=20),
+            "assets": self.assets_for_bet(slug),
             "playbook_applications": self.list_playbook_applications(slug),
             "gate": {"ok": gate.ok, "missing": gate.missing},
             "tags": hypothesis["tags"],
@@ -174,6 +175,12 @@ class ReportingMixin:
             ]
             application_counts = self._playbook_application_counts(conn)
             applications = self._flywheel_applications(conn, bet_by_id, active_filters)
+            reusable_assets = self._flywheel_assets(
+                conn,
+                bet_by_id,
+                active_filters,
+                latest_decisions,
+            )
 
             filtered_hypotheses = [
                 hypothesis
@@ -210,6 +217,7 @@ class ReportingMixin:
             tag_repeats = self._flywheel_tag_repeats(
                 filtered_hypotheses,
                 reusable_playbooks,
+                reusable_assets,
                 bet_by_id,
             )
             recommendations = self.recommendations(active_filters)
@@ -228,6 +236,7 @@ class ReportingMixin:
                 "strong_signal_count": len(strong_signals),
                 "failed_hypothesis_count": len(failed_hypotheses),
                 "playbook_count": len(reusable_playbooks),
+                "asset_count": len(reusable_assets),
                 "application_count": len(applications),
                 "recommendation_count": len(recommendations),
             },
@@ -235,6 +244,7 @@ class ReportingMixin:
             "strong_signals": strong_signals,
             "failed_hypotheses": failed_hypotheses,
             "reusable_playbooks": reusable_playbooks,
+            "reusable_assets": reusable_assets,
             "applications": applications,
             "recommendations": recommendations,
         }
@@ -415,15 +425,97 @@ class ReportingMixin:
             )
         return applications[:20]
 
+    def _flywheel_assets(
+        self,
+        conn: Any,
+        bet_by_id: dict[int, dict[str, Any]],
+        filters: dict[str, str],
+        latest_decisions: dict[int, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        rows = conn.execute(
+            """
+            SELECT *
+            FROM assets
+            WHERE status = 'active'
+            ORDER BY updated_at DESC, created_at DESC, id DESC
+            LIMIT 50
+            """
+        ).fetchall()
+        assets = []
+        for row in rows:
+            asset = self._public_asset(conn, dict(row), include_content=False)
+            source_bet = self._asset_source_bet(conn, row["id"], bet_by_id)
+            if source_bet is None:
+                if filters.get("tag") and not self._has_tag(asset["tags"], filters["tag"]):
+                    continue
+                if any(key in filters for key in {"stage", "status", "decision"}):
+                    continue
+                assets.append(asset)
+                continue
+            if not self._flywheel_record_matches(
+                source_bet,
+                asset["tags"],
+                filters,
+                latest_decisions,
+            ):
+                continue
+            assets.append(asset)
+        return assets[:20]
+
+    def _asset_source_bet(
+        self,
+        conn: Any,
+        asset_id: int,
+        bet_by_id: dict[int, dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        direct = conn.execute(
+            """
+            SELECT target_id
+            FROM asset_links
+            WHERE asset_id = ? AND target_type = 'bet'
+            LIMIT 1
+            """,
+            (asset_id,),
+        ).fetchone()
+        if direct is not None:
+            return bet_by_id.get(direct["target_id"])
+        linked = conn.execute(
+            """
+            SELECT target_type, target_id
+            FROM asset_links
+            WHERE asset_id = ?
+            """,
+            (asset_id,),
+        ).fetchall()
+        for row in linked:
+            table = {
+                "hypothesis": "hypotheses",
+                "exposure": "exposures",
+                "signal": "signals",
+                "decision": "decisions",
+                "build-log": "build_log_entries",
+            }.get(row["target_type"])
+            if table is None:
+                continue
+            source = conn.execute(
+                f"SELECT bet_id FROM {table} WHERE id = ?",
+                (row["target_id"],),
+            ).fetchone()
+            if source is not None:
+                return bet_by_id.get(source["bet_id"])
+        return None
+
     def _flywheel_tag_repeats(
         self,
         hypotheses: list[dict[str, Any]],
         playbooks: list[dict[str, Any]],
+        assets: list[dict[str, Any]],
         bet_by_id: dict[int, dict[str, Any]],
     ) -> list[dict[str, Any]]:
         repeats: dict[tuple[str, str], dict[str, Any]] = {}
         related_bets: dict[tuple[str, str], dict[str, dict[str, Any]]] = defaultdict(dict)
         related_playbooks: dict[tuple[str, str], dict[str, dict[str, Any]]] = defaultdict(dict)
+        related_assets: dict[tuple[str, str], dict[str, dict[str, Any]]] = defaultdict(dict)
         for hypothesis in hypotheses:
             for tag in hypothesis["tags"]:
                 key = (tag["kind"], tag["slug"])
@@ -438,6 +530,16 @@ class ReportingMixin:
                     "slug": playbook["slug"],
                     "name": playbook["name"],
                     "is_default": playbook["is_default"],
+                }
+        for asset in assets:
+            for tag in asset["tags"]:
+                key = (tag["kind"], tag["slug"])
+                repeats.setdefault(key, {"tag": tag, "count": 0})
+                repeats[key]["count"] += 1
+                related_assets[key][asset["slug"]] = {
+                    "slug": asset["slug"],
+                    "name": asset["name"],
+                    "kind": asset["kind"],
                 }
         for hypothesis in hypotheses:
             bet = bet_by_id[hypothesis["bet_id"]]
@@ -454,6 +556,7 @@ class ReportingMixin:
                     "count": item["count"],
                     "bets": list(related_bets[key].values())[:5],
                     "playbooks": list(related_playbooks[key].values())[:5],
+                    "assets": list(related_assets[key].values())[:5],
                 }
             )
         return sorted(items, key=lambda item: (-item["count"], item["tag"]["slug"]))[:20]

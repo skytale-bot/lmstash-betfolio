@@ -16,6 +16,25 @@ STAGES = [
 ]
 BUILD_FOCUSED_STAGES = {"tiny-build", "launch", "signal"}
 SIGNAL_WEIGHTS = {"low", "medium", "high"}
+ASSET_KINDS = {
+    "code",
+    "copy",
+    "pricing",
+    "launch",
+    "template",
+    "research",
+    "other",
+}
+ASSET_STATUSES = ("active", "archived")
+ASSET_LINK_TYPES = (
+    "bet",
+    "hypothesis",
+    "playbook",
+    "exposure",
+    "signal",
+    "decision",
+    "build-log",
+)
 MONEY_SIGNAL_KINDS = {
     "revenue",
     "preorder",

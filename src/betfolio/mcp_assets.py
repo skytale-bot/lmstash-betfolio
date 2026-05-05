@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from fastmcp import FastMCP
+
+from betfolio.domain import BetfolioService
+
+ToolResult = Callable[[Callable[[], Any], str], dict[str, Any]]
+
+
+def register_asset_tools(
+    mcp: FastMCP,
+    service: BetfolioService,
+    tool_result: ToolResult,
+) -> None:
+    @mcp.tool
+    def create_asset(
+        kind: str,
+        name: str,
+        summary: str = "",
+        content: str = "",
+        reference_url: str = "",
+        audience_tags: list[str] | None = None,
+        channel_tags: list[str] | None = None,
+        source_links: list[dict[str, Any]] | None = None,
+        source_bet_slug: str = "",
+        source_playbook_slug: str = "",
+    ) -> dict[str, Any]:
+        """Create a reusable asset."""
+        return tool_result(
+            lambda: service.create_asset(
+                kind=kind,
+                name=name,
+                summary=summary,
+                content=content,
+                reference_url=reference_url,
+                audience_tags=audience_tags,
+                channel_tags=channel_tags,
+                source_links=source_links,
+                source_bet_slug=source_bet_slug,
+                source_playbook_slug=source_playbook_slug,
+            ),
+            "Asset created.",
+        )
+
+    @mcp.tool
+    def edit_asset(
+        asset_slug: str,
+        kind: str,
+        name: str,
+        summary: str = "",
+        content: str = "",
+        reference_url: str = "",
+        status: str = "active",
+        audience_tags: list[str] | None = None,
+        channel_tags: list[str] | None = None,
+        source_links: list[dict[str, Any]] | None = None,
+        source_bet_slug: str = "",
+        source_playbook_slug: str = "",
+    ) -> dict[str, Any]:
+        """Edit a reusable asset."""
+        return tool_result(
+            lambda: service.edit_asset(
+                asset_slug=asset_slug,
+                kind=kind,
+                name=name,
+                summary=summary,
+                content=content,
+                reference_url=reference_url,
+                status=status,
+                audience_tags=audience_tags,
+                channel_tags=channel_tags,
+                source_links=source_links,
+                source_bet_slug=source_bet_slug,
+                source_playbook_slug=source_playbook_slug,
+            ),
+            "Asset updated.",
+        )
+
+    @mcp.tool
+    def archive_asset(asset_slug: str) -> dict[str, Any]:
+        """Archive a reusable asset."""
+        return tool_result(lambda: service.archive_asset(asset_slug), "Asset archived.")

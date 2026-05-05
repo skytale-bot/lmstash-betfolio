@@ -21,6 +21,9 @@ async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
         "set_hypothesis_tags",
         "extract_win",
         "apply_playbook",
+        "create_asset",
+        "edit_asset",
+        "archive_asset",
         "log_build_session",
         "dismiss_recommendation_nudge",
         "apply_recommendation_nudge",
@@ -30,11 +33,15 @@ async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
         "betfolio://today",
         "betfolio://bets",
         "betfolio://playbooks",
+        "betfolio://assets",
         "betfolio://tags",
         "betfolio://flywheel",
         "betfolio://recommendations",
     }
-    assert {str(template.uriTemplate) for template in templates} >= {"betfolio://bets/{slug}"}
+    assert {str(template.uriTemplate) for template in templates} >= {
+        "betfolio://bets/{slug}",
+        "betfolio://assets/{slug}",
+    }
 
 
 @pytest.mark.asyncio
@@ -224,6 +231,61 @@ async def test_mcp_tag_validation_and_tagged_ledger_tools(mcp_server):
         "indie-hackers",
         "reddit",
     }
+
+
+@pytest.mark.asyncio
+async def test_mcp_asset_tools_resources_and_privacy(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "Asset MCP"})
+        exposure = await client.call_tool(
+            "log_exposure",
+            {
+                "slug": "asset-mcp",
+                "channel": "reddit",
+                "reference": "private ref",
+                "notes": "private notes",
+            },
+        )
+        created = await client.call_tool(
+            "create_asset",
+            {
+                "kind": "copy",
+                "name": "Reddit Reply",
+                "summary": "Reply pattern that got signal.",
+                "content": "Tiny direct reply.",
+                "audience_tags": ["solo founders"],
+                "channel_tags": ["reddit"],
+                "source_links": [
+                    {
+                        "target_type": "exposure",
+                        "target_id": exposure.data["data"]["exposure"]["id"],
+                    }
+                ],
+            },
+        )
+        invalid = await client.call_tool(
+            "create_asset",
+            {"kind": "bad", "name": "", "summary": "", "content": ""},
+        )
+        list_resource = await client.read_resource("betfolio://assets")
+        detail_resource = await client.read_resource("betfolio://assets/reddit-reply")
+        archived = await client.call_tool("archive_asset", {"asset_slug": "reddit-reply"})
+
+    list_payload = json.loads(list_resource[0].text)
+    detail_payload = json.loads(detail_resource[0].text)
+    list_asset = list_payload["assets"][0]
+
+    assert created.data["ok"] is True
+    assert created.data["data"]["slug"] == "reddit-reply"
+    assert invalid.data["ok"] is False
+    assert "kind" in invalid.data["missing"]
+    assert list_asset["slug"] == "reddit-reply"
+    assert "content" not in list_asset
+    assert "private notes" not in json.dumps(list_payload)
+    assert "private ref" not in json.dumps(list_payload)
+    assert detail_payload["content"] == "Tiny direct reply."
+    assert not _contains_key(detail_payload, "id")
+    assert archived.data["data"]["status"] == "archived"
 
 
 @pytest.mark.asyncio

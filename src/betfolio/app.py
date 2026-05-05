@@ -15,9 +15,11 @@ from starlette.templating import Jinja2Templates
 from betfolio.config import Settings, load_settings
 from betfolio.db import Database
 from betfolio.domain import BetfolioError, BetfolioService, NotFoundError, ValidationError
+from betfolio.mcp_assets import register_asset_tools
 from betfolio.mcp_build_sessions import register_build_session_tools
 from betfolio.mcp_playbooks import register_playbook_tools
 from betfolio.mcp_recommendations import register_recommendation_tools
+from betfolio.web_assets import register_asset_routes
 from betfolio.web_build_logs import register_build_log_routes
 from betfolio.web_build_sessions import register_build_session_routes
 from betfolio.web_flywheel import register_flywheel_routes
@@ -57,6 +59,16 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
     def playbooks_resource() -> str:
         """Read seeded and user-created distribution playbooks."""
         return json.dumps({"playbooks": service.list_playbooks()}, default=str)
+
+    @mcp.resource("betfolio://assets")
+    def assets_resource() -> str:
+        """Read reusable portfolio assets."""
+        return json.dumps(service.asset_library(), default=str)
+
+    @mcp.resource("betfolio://assets/{slug}")
+    def asset_resource(slug: str) -> str:
+        """Read one reusable portfolio asset."""
+        return json.dumps(service.get_asset(slug), default=str)
 
     @mcp.resource("betfolio://tags")
     def tags_resource() -> str:
@@ -196,6 +208,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
         )
 
     register_playbook_tools(mcp, service, _tool_result)
+    register_asset_tools(mcp, service, _tool_result)
     register_build_session_tools(mcp, service, _tool_result)
     register_recommendation_tools(mcp, service, _tool_result)
 
@@ -379,6 +392,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         return RedirectResponse(f"/bets/{slug}", status_code=303)
 
     register_playbook_routes(mcp, service, templates, _detail_response)
+    register_asset_routes(mcp, service, templates, _detail_response)
     register_build_session_routes(mcp, service, _detail_response)
     register_build_log_routes(mcp, service, _detail_response)
     register_recommendation_routes(mcp, service)
@@ -491,6 +505,7 @@ def _detail_response(
     application_form: dict[str, Any] | None = None,
     build_log_form: dict[str, Any] | None = None,
     build_session_form: dict[str, Any] | None = None,
+    asset_form: dict[str, Any] | None = None,
 ) -> HTMLResponse:
     context = service.bet_context(slug)
     return templates.TemplateResponse(
@@ -506,5 +521,6 @@ def _detail_response(
             "application_form": application_form or {},
             "build_log_form": build_log_form or {},
             "build_session_form": build_session_form or {},
+            "asset_form": asset_form or {},
         },
     )

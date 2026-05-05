@@ -117,6 +117,24 @@ market contact.
 - `betfolio://today` and `betfolio://bets/{slug}` include the same ratio context
   for ChatGPT triage
 
+## Asset Library
+
+The asset library stores reusable material that should make the next bet faster.
+
+- assets can be code, copy, pricing, launch, template, research, or other text/link
+  material
+- assets can link to source bets, hypotheses, playbooks, exposures, signals,
+  decisions, and build-log entries without copying private notes by default
+- audience and channel tags make assets discoverable by market context
+- `/assets` lists, filters, creates, edits, and archives reusable assets
+- bet detail can create assets linked to the current bet and active hypothesis
+- `/flywheel` includes reusable assets alongside playbooks, signals, failures, and
+  recommendations
+- MCP exposes assets through `betfolio://assets`, `betfolio://assets/{slug}`,
+  `create_asset`, `edit_asset`, and `archive_asset`
+- list resources return bounded summaries; full asset content appears only on
+  single-asset reads
+
 ## Public Portfolio
 
 The public portfolio turns selected bets into a lightweight distribution surface.
