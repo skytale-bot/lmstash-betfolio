@@ -313,7 +313,65 @@ def test_flywheel_page_renders_navigation_and_filters(web_app):
     assert "#seo" in tagged.text
     assert launch.status_code == 200
     assert "Launch Bet" in launch.text
-    assert "SEO Win Loop" not in launch.text
+    assert "Apply `SEO Win Loop` to the next marketing action." in launch.text
+
+
+def test_web_recommendations_render_apply_dismiss_and_validate(web_app):
+    service = web_app.state.betfolio_service
+    _seed_web_recommendation_fixture(service)
+    client = TestClient(web_app)
+
+    today = client.get("/today")
+    flywheel = client.get("/flywheel")
+    playbook = next(
+        nudge
+        for nudge in service.recommendations()
+        if nudge["target"]["bet"]["slug"] == "web-launch-bet" and nudge["type"] == "playbook"
+    )
+    warning = next(
+        nudge
+        for nudge in service.recommendations()
+        if nudge["target"]["bet"]["slug"] == "web-launch-bet" and nudge["type"] == "warning"
+    )
+    applied = client.post(
+        "/recommendations/apply",
+        data={
+            "nudge_key": playbook["key"],
+            "notes": "Use search loop",
+            "return_to": "/today",
+        },
+        follow_redirects=False,
+    )
+    detail = client.get("/bets/web-launch-bet")
+    dismissed = client.post(
+        "/recommendations/dismiss",
+        data={
+            "nudge_key": warning["key"],
+            "reason": "Not now",
+            "return_to": "/flywheel",
+        },
+        follow_redirects=False,
+    )
+    invalid = client.post(
+        "/recommendations/apply",
+        data={"nudge_key": "bad-key", "notes": "Nope", "return_to": "/today"},
+    )
+    after = client.get("/today")
+
+    assert today.status_code == 200
+    assert "Recommendation nudges" not in today.text
+    assert "SEO Win Loop" in today.text
+    assert "Original ICP was interested but slow" in today.text
+    assert "Recommendation nudges" in flywheel.text
+    assert applied.status_code == 303
+    assert detail.status_code == 200
+    assert "Use search loop" in detail.text
+    assert dismissed.status_code == 303
+    assert invalid.status_code == 200
+    assert "Recommendation nudge key is invalid" in invalid.text
+    assert playbook["key"] not in {nudge["key"] for nudge in service.recommendations()}
+    assert warning["key"] not in {nudge["key"] for nudge in service.recommendations()}
+    assert "SEO Win Loop" not in after.text
 
 
 def test_web_playbook_validation_preserves_entered_data(web_app):
@@ -345,3 +403,44 @@ def test_web_playbook_validation_preserves_entered_data(web_app):
     assert apply_response.status_code == 200
     assert "Playbook is required" in apply_response.text
     assert "Typed notes" in apply_response.text
+
+
+def _seed_web_recommendation_fixture(service):
+    service.create_bet("Web SEO Win")
+    service.update_bet(
+        "web-seo-win",
+        audience="solo founders",
+        pain="launching quietly",
+        price_hypothesis="$19/mo",
+        primary_channel="seo",
+        next_marketing_action="Publish utility",
+        build_budget=8,
+        audience_tags=["Solo Founders"],
+        channel_tags=["SEO"],
+    )
+    signal = service.record_signal("web-seo-win", kind="revenue", value="$19", channel_tags=["SEO"])
+    service.extract_win(
+        "web-seo-win",
+        name="SEO Win Loop",
+        steps=["Publish utility", "Ask for payment"],
+        rationale="Revenue came from search intent",
+        source_signal_id=signal["signal"]["id"],
+    )
+    service.pivot_bet(
+        "web-seo-win",
+        pivot_reason="Narrower buyer needed",
+        outcome="Original ICP was interested but slow",
+        audience="micro SaaS",
+    )
+    service.create_bet("Web Launch Bet")
+    service.update_bet(
+        "web-launch-bet",
+        audience="solo founders",
+        pain="manual launches",
+        price_hypothesis="$29/mo",
+        primary_channel="seo",
+        next_marketing_action="Publish launch page",
+        build_budget=4,
+        audience_tags=["Solo Founders"],
+        channel_tags=["SEO"],
+    )

@@ -16,8 +16,10 @@ from betfolio.config import Settings, load_settings
 from betfolio.db import Database
 from betfolio.domain import BetfolioError, BetfolioService, NotFoundError, ValidationError
 from betfolio.mcp_playbooks import register_playbook_tools
+from betfolio.mcp_recommendations import register_recommendation_tools
 from betfolio.web_flywheel import register_flywheel_routes
 from betfolio.web_playbooks import register_playbook_routes
+from betfolio.web_recommendations import register_recommendation_routes
 
 PACKAGE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
@@ -190,6 +192,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
         )
 
     register_playbook_tools(mcp, service, _tool_result)
+    register_recommendation_tools(mcp, service, _tool_result)
 
     @mcp.prompt
     def weekly_retro() -> str:
@@ -235,7 +238,11 @@ def create_app(settings: Settings | None = None) -> Starlette:
         return templates.TemplateResponse(
             request,
             "today.html",
-            {"items": service.today(), "active": "today"},
+            {
+                "items": service.today(),
+                "active": "today",
+                "error": request.query_params.get("error"),
+            },
         )
 
     @mcp.custom_route("/bets", methods=["GET"])
@@ -367,6 +374,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         return RedirectResponse(f"/bets/{slug}", status_code=303)
 
     register_playbook_routes(mcp, service, templates, _detail_response)
+    register_recommendation_routes(mcp, service)
     register_flywheel_routes(mcp, service, templates)
 
     @mcp.custom_route("/static/styles.css", methods=["GET"])

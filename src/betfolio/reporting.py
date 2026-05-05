@@ -61,6 +61,9 @@ class ReportingMixin:
         return ValidationResult(ok=not missing, missing=missing)
 
     def today(self) -> list[dict[str, Any]]:
+        recommendations_by_bet: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for nudge in self.recommendations(per_bet_limit=2):
+            recommendations_by_bet[nudge["target"]["bet"]["slug"]].append(nudge)
         items = []
         for bet in self.list_bets():
             if bet["status"] not in {"active", "parked"}:
@@ -104,6 +107,7 @@ class ReportingMixin:
                     "strongest_signal": self._strongest_signal(bet["slug"]),
                     "gate": {"ok": gate.ok, "missing": gate.missing},
                     "tags": hypothesis["tags"],
+                    "recommendations": recommendations_by_bet.get(bet["slug"], []),
                     "next_action": (
                         hypothesis["next_marketing_action"] or "Define the next marketing action"
                     ),
@@ -185,6 +189,7 @@ class ReportingMixin:
                 reusable_playbooks,
                 bet_by_id,
             )
+            recommendations = self.recommendations(active_filters)
         return {
             "summary": {
                 "filters": active_filters,
@@ -201,12 +206,14 @@ class ReportingMixin:
                 "failed_hypothesis_count": len(failed_hypotheses),
                 "playbook_count": len(reusable_playbooks),
                 "application_count": len(applications),
+                "recommendation_count": len(recommendations),
             },
             "tag_repeats": tag_repeats,
             "strong_signals": strong_signals,
             "failed_hypotheses": failed_hypotheses,
             "reusable_playbooks": reusable_playbooks,
             "applications": applications,
+            "recommendations": recommendations,
         }
 
     def _has_exposure(self, hypothesis_id: int) -> bool:

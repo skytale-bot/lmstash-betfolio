@@ -30,6 +30,7 @@ def register_flywheel_routes(
                 "statuses": ["active", "parked", "closed"],
                 "weights": sorted(SIGNAL_WEIGHTS),
                 "active": "flywheel",
+                "error": request.query_params.get("error"),
             },
         )
 

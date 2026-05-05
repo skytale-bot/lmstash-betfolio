@@ -137,6 +137,14 @@ CREATE TABLE IF NOT EXISTS playbook_applications (
     notes TEXT NOT NULL DEFAULT '',
     applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS dismissed_recommendation_nudges (
+    nudge_key TEXT PRIMARY KEY,
+    bet_slug TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    dismissed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TEXT
+);
 """
 
 
@@ -239,6 +247,17 @@ class Database:
                 hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
                 notes TEXT NOT NULL DEFAULT '',
                 applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS dismissed_recommendation_nudges (
+                nudge_key TEXT PRIMARY KEY,
+                bet_slug TEXT NOT NULL DEFAULT '',
+                reason TEXT NOT NULL DEFAULT '',
+                dismissed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                expires_at TEXT
             )
             """
         )

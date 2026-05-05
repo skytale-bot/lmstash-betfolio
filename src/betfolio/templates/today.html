@@ -7,6 +7,10 @@
   <p class="lede">Sorted by neglected exposure, stale decisions, missing price evidence, and build budget pressure.</p>
 </section>
 
+{% if error %}
+  <p class="notice danger">{{ error }}</p>
+{% endif %}
+
 <section class="action-list">
   {% for item in items %}
     <article class="action-row">
@@ -22,6 +26,37 @@
             <span class="tag-chip">#{{ tag.slug }}</span>
           {% endfor %}
         </div>
+        {% if item.recommendations %}
+          <div class="nudge-list">
+            {% for nudge in item.recommendations %}
+              <article class="nudge {{ nudge.type }}">
+                <strong>{{ "Playbook" if nudge.type == "playbook" else "Warning" }} / score {{ nudge.score }}</strong>
+                <p>{{ nudge.rationale }}</p>
+                <p>{{ nudge.next_action }}</p>
+                <div class="chips mini-chips">
+                  {% for tag in nudge.matched_tags %}
+                    <span class="tag-chip">#{{ tag.slug }}</span>
+                  {% endfor %}
+                </div>
+                <div class="nudge-actions">
+                  {% if nudge.applyable %}
+                    <form method="post" action="/recommendations/apply">
+                      <input type="hidden" name="nudge_key" value="{{ nudge.key }}">
+                      <input type="hidden" name="return_to" value="/today">
+                      <label>Notes <input name="notes" value="Try {{ nudge.source.playbook.name }} on {{ item.bet.name }}"></label>
+                      <button type="submit">Apply</button>
+                    </form>
+                  {% endif %}
+                  <form method="post" action="/recommendations/dismiss">
+                    <input type="hidden" name="nudge_key" value="{{ nudge.key }}">
+                    <input type="hidden" name="return_to" value="/today">
+                    <button type="submit">Dismiss</button>
+                  </form>
+                </div>
+              </article>
+            {% endfor %}
+          </div>
+        {% endif %}
       </div>
       <div class="reason-stack">
         {% for reason in item.reasons %}

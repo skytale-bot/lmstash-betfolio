@@ -263,6 +263,25 @@ def test_playbook_migration_preserves_legacy_defaults(tmp_path):
     )
 
 
+def test_recommendation_dismissal_migration_fresh_and_existing(tmp_path):
+    fresh = create_service(tmp_path / "fresh.sqlite3")
+    with fresh.db.connect() as conn:
+        assert (
+            conn.execute("SELECT 1 FROM dismissed_recommendation_nudges LIMIT 1").fetchone() is None
+        )
+
+    db = Database(tmp_path / "existing.sqlite3")
+    db.bootstrap()
+    with db.connect() as conn:
+        conn.execute("DROP TABLE dismissed_recommendation_nudges")
+
+    existing = create_service(db.path)
+    with existing.db.connect() as conn:
+        assert (
+            conn.execute("SELECT 1 FROM dismissed_recommendation_nudges LIMIT 1").fetchone() is None
+        )
+
+
 def test_flywheel_empty_state_includes_seed_playbooks(service):
     flywheel = service.flywheel()
 
@@ -336,7 +355,8 @@ def test_flywheel_summarizes_learning_filters_and_hides_internal_ids(service):
 
 
 def _entry_has_tag(entry: dict, slug: str) -> bool:
-    return any(tag["slug"] == slug for tag in entry.get("tags", []))
+    tags = [*entry.get("tags", []), *entry.get("matched_tags", [])]
+    return any(tag["slug"] == slug for tag in tags)
 
 
 def _section_items(section):
@@ -436,3 +456,114 @@ def test_apply_playbook_notes_survive_pivot(service):
     assert application["application"]["hypothesis"]["version"] == 1
     assert applications[0]["hypothesis"]["version"] == 1
     assert applications[0]["notes"] == "Try with agency founders"
+
+
+def test_recommendations_match_rank_filter_and_hide_internal_ids(service):
+    _seed_recommendation_fixture(service)
+    service.create_bet("Closed Same Tags")
+    service.update_bet(
+        "closed-same-tags",
+        audience_tags=["Solo Founders"],
+        channel_tags=["SEO"],
+    )
+    service.decide_bet("closed-same-tags", "kill", "No longer active")
+
+    nudges = service.recommendations()
+    target_nudges = [nudge for nudge in nudges if nudge["target"]["bet"]["slug"] == "launch-bet"]
+    playbook = next(nudge for nudge in target_nudges if nudge["type"] == "playbook")
+    warning = next(nudge for nudge in target_nudges if nudge["type"] == "warning")
+    tagged = service.recommendations({"tag": "seo"})
+    high = service.recommendations({"weight": "high"})
+
+    assert playbook["source"]["playbook"]["slug"] == "seo-win-loop"
+    assert playbook["source"]["signal"]["weight"] == "high"
+    assert playbook["score"] > warning["score"]
+    assert {tag["slug"] for tag in playbook["matched_tags"]} == {"seo", "solo-founders"}
+    assert warning["source"]["outcome"] == "Original ICP was interested but slow"
+    assert all(_entry_has_tag(nudge, "seo") for nudge in tagged)
+    assert all(
+        nudge["source"].get("signal", {}).get("weight") == "high"
+        for nudge in high
+        if nudge["type"] == "playbook"
+    )
+    assert not any(nudge["target"]["bet"]["slug"] == "closed-same-tags" for nudge in nudges)
+    assert not _contains_key(nudges, "id")
+
+
+def test_recommendations_can_be_dismissed_and_applied(service):
+    _seed_recommendation_fixture(service)
+    playbook = next(
+        nudge
+        for nudge in service.recommendations()
+        if nudge["target"]["bet"]["slug"] == "launch-bet" and nudge["type"] == "playbook"
+    )
+    warning = next(
+        nudge
+        for nudge in service.recommendations()
+        if nudge["target"]["bet"]["slug"] == "launch-bet" and nudge["type"] == "warning"
+    )
+
+    dismissed = service.dismiss_recommendation_nudge(warning["key"], reason="Not relevant now")
+    applied = service.apply_recommendation_nudge(playbook["key"], "Use the search loop")
+    remaining = service.recommendations()
+
+    assert dismissed["dismissed"] is True
+    assert applied["application"]["notes"] == "Use the search loop"
+    assert service.list_playbook_applications("launch-bet")[0]["playbook"]["slug"] == "seo-win-loop"
+    assert playbook["key"] not in {nudge["key"] for nudge in remaining}
+    assert warning["key"] not in {nudge["key"] for nudge in remaining}
+    with pytest.raises(ValidationError) as warning_apply:
+        service.apply_recommendation_nudge(warning["key"], "Try warning")
+    with pytest.raises(ValidationError) as unknown:
+        service.dismiss_recommendation_nudge("bad-key")
+    assert "nudge" in warning_apply.value.missing
+    assert "nudge_key" in unknown.value.missing
+
+
+def _seed_recommendation_fixture(service):
+    service.create_bet("SEO Win")
+    service.update_bet(
+        "seo-win",
+        audience="solo founders",
+        pain="launching quietly",
+        price_hypothesis="$19/mo",
+        primary_channel="seo",
+        next_marketing_action="Publish utility",
+        build_budget=8,
+        audience_tags=["Solo Founders"],
+        channel_tags=["SEO"],
+    )
+    signal = service.record_signal("seo-win", kind="revenue", value="$19", channel_tags=["SEO"])
+    service.extract_win(
+        "seo-win",
+        name="SEO Win Loop",
+        steps=["Publish utility", "Ask for payment"],
+        rationale="Revenue came from search intent",
+        source_signal_id=signal["signal"]["id"],
+    )
+    service.pivot_bet(
+        "seo-win",
+        pivot_reason="Narrower buyer needed",
+        outcome="Original ICP was interested but slow",
+        audience="micro SaaS founders",
+    )
+    service.create_bet("Launch Bet")
+    service.update_bet(
+        "launch-bet",
+        audience="solo founders",
+        pain="manual launches",
+        price_hypothesis="$29/mo",
+        primary_channel="seo",
+        next_marketing_action="Publish launch page",
+        build_budget=4,
+        audience_tags=["Solo Founders"],
+        channel_tags=["SEO"],
+    )
+
+
+def _contains_key(value, key: str) -> bool:
+    if isinstance(value, dict):
+        return key in value or any(_contains_key(item, key) for item in value.values())
+    if isinstance(value, list):
+        return any(_contains_key(item, key) for item in value)
+    return False

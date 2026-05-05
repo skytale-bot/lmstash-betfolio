@@ -71,8 +71,22 @@ The flywheel dashboard turns portfolio memory into a reusable learning surface.
 - `/flywheel` shows repeated audience/channel tags, strong signals, failed
   hypotheses, reusable playbooks, and recent playbook applications
 - filters support tag, stage, status, decision, and signal weight
-- the dashboard is read-only and does not create recommendations yet
+- recommendation nudges connect active/parked bets to reusable playbooks and failed
+  hypothesis warnings based on overlapping audience/channel tags
+- playbook nudges can be applied from `/today` or `/flywheel`
+- low-value nudges can be dismissed so they stop appearing in daily triage
 - MCP exposes the same bounded context through `betfolio://flywheel`
+
+## Recommendation Nudges
+
+Nudges turn flywheel memory into the next distribution move.
+
+- playbook nudges suggest a proven or seeded playbook for a bet with shared tags
+- warning nudges surface archived failed hypotheses with overlapping tags
+- every nudge includes matched tags, a rationale, a score, and a next action
+- MCP exposes nudges through `betfolio://recommendations`, includes them in
+  `betfolio://today`, and supports `dismiss_recommendation_nudge` and
+  `apply_recommendation_nudge`
 
 ## Useful Commands
 

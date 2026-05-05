@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+from fastmcp import FastMCP
+
+from betfolio.domain import BetfolioService
+
+ToolResult = Callable[[Callable[[], Any], str], dict[str, Any]]
+
+
+def register_recommendation_tools(
+    mcp: FastMCP,
+    service: BetfolioService,
+    tool_result: ToolResult,
+) -> None:
+    @mcp.resource("betfolio://recommendations")
+    def recommendations_resource() -> str:
+        """Read reusable-learning recommendation nudges."""
+        return json.dumps({"recommendations": service.recommendations()}, default=str)
+
+    @mcp.tool
+    def dismiss_recommendation_nudge(nudge_key: str, reason: str = "") -> dict[str, Any]:
+        """Dismiss a reusable-learning recommendation nudge."""
+        return tool_result(
+            lambda: service.dismiss_recommendation_nudge(nudge_key=nudge_key, reason=reason),
+            "Recommendation dismissed.",
+        )
+
+    @mcp.tool
+    def apply_recommendation_nudge(nudge_key: str, notes: str) -> dict[str, Any]:
+        """Apply a playbook recommendation nudge to its target bet."""
+        return tool_result(
+            lambda: service.apply_recommendation_nudge(nudge_key=nudge_key, notes=notes),
+            "Recommendation applied.",
+        )

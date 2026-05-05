@@ -21,6 +21,8 @@ async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
         "set_hypothesis_tags",
         "extract_win",
         "apply_playbook",
+        "dismiss_recommendation_nudge",
+        "apply_recommendation_nudge",
     }
     assert {prompt.name for prompt in prompts} >= {"weekly_retro", "launch_plan", "pricing_review"}
     assert {str(resource.uri) for resource in resources} >= {
@@ -29,6 +31,7 @@ async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
         "betfolio://playbooks",
         "betfolio://tags",
         "betfolio://flywheel",
+        "betfolio://recommendations",
     }
     assert {str(template.uriTemplate) for template in templates} >= {"betfolio://bets/{slug}"}
 
@@ -277,6 +280,106 @@ async def test_mcp_flywheel_resource_summarizes_learning_without_internal_ids(mc
     assert any(playbook["slug"] == "mcp-flywheel-win" for playbook in payload["reusable_playbooks"])
     assert payload["applications"][0]["notes"] == "Reuse search page"
     assert not _contains_key(payload, "id")
+
+
+@pytest.mark.asyncio
+async def test_mcp_recommendations_resource_today_and_actions(mcp_server):
+    async with Client(mcp_server) as client:
+        await _seed_mcp_recommendation_fixture(client)
+        recommendations_resource = await client.read_resource("betfolio://recommendations")
+        today_resource = await client.read_resource("betfolio://today")
+
+        recommendations_payload = json.loads(recommendations_resource[0].text)
+        today_payload = json.loads(today_resource[0].text)
+        launch_nudges = [
+            nudge
+            for nudge in recommendations_payload["recommendations"]
+            if nudge["target"]["bet"]["slug"] == "mcp-launch-bet"
+        ]
+        playbook = next(nudge for nudge in launch_nudges if nudge["type"] == "playbook")
+        warning = next(nudge for nudge in launch_nudges if nudge["type"] == "warning")
+        dismissed = await client.call_tool(
+            "dismiss_recommendation_nudge",
+            {"nudge_key": warning["key"], "reason": "Not now"},
+        )
+        applied = await client.call_tool(
+            "apply_recommendation_nudge",
+            {"nudge_key": playbook["key"], "notes": "Use the proven search loop"},
+        )
+        invalid = await client.call_tool(
+            "apply_recommendation_nudge",
+            {"nudge_key": warning["key"], "notes": "Try warning"},
+        )
+        after = await client.read_resource("betfolio://recommendations")
+
+    after_payload = json.loads(after[0].text)
+    assert playbook["source"]["signal"]["weight"] == "high"
+    assert today_payload["items"][0]["recommendations"]
+    assert dismissed.data["ok"] is True
+    assert applied.data["ok"] is True
+    assert invalid.data["ok"] is False
+    assert "nudge" in invalid.data["missing"]
+    assert playbook["key"] not in {nudge["key"] for nudge in after_payload["recommendations"]}
+    assert warning["key"] not in {nudge["key"] for nudge in after_payload["recommendations"]}
+    assert not _contains_key(recommendations_payload["recommendations"], "id")
+
+
+async def _seed_mcp_recommendation_fixture(client: Client) -> None:
+    await client.call_tool("create_bet", {"name": "MCP SEO Win"})
+    await client.call_tool(
+        "update_bet",
+        {
+            "slug": "mcp-seo-win",
+            "fields": {
+                "audience": "solo founders",
+                "pain": "launching quietly",
+                "price_hypothesis": "$19/mo",
+                "primary_channel": "seo",
+                "next_marketing_action": "Publish utility",
+                "audience_tags": ["Solo Founders"],
+                "channel_tags": ["SEO"],
+            },
+        },
+    )
+    signal = await client.call_tool(
+        "record_signal",
+        {"slug": "mcp-seo-win", "kind": "revenue", "value": "$19", "channel_tags": ["SEO"]},
+    )
+    await client.call_tool(
+        "extract_win",
+        {
+            "slug": "mcp-seo-win",
+            "name": "MCP SEO Loop",
+            "steps": ["Publish utility", "Ask for payment"],
+            "rationale": "Paid search intent",
+            "source_signal_id": signal.data["data"]["signal"]["id"],
+        },
+    )
+    await client.call_tool(
+        "pivot_bet",
+        {
+            "slug": "mcp-seo-win",
+            "pivot_reason": "Narrower buyer",
+            "outcome": "Solo founders liked it but did not pay",
+            "fields": {"audience": "micro SaaS founders"},
+        },
+    )
+    await client.call_tool("create_bet", {"name": "MCP Launch Bet"})
+    await client.call_tool(
+        "update_bet",
+        {
+            "slug": "mcp-launch-bet",
+            "fields": {
+                "audience": "solo founders",
+                "pain": "manual launches",
+                "price_hypothesis": "$29/mo",
+                "primary_channel": "seo",
+                "next_marketing_action": "Publish launch page",
+                "audience_tags": ["Solo Founders"],
+                "channel_tags": ["SEO"],
+            },
+        },
+    )
 
 
 def _contains_key(value, key: str) -> bool:

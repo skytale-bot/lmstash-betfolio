@@ -359,7 +359,7 @@ button,
 }
 
 .flywheel-summary {
-  grid-template-columns: repeat(4, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   margin-bottom: 16px;
 }
 
@@ -407,6 +407,43 @@ button,
   margin: 0;
 }
 
+.nudge-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.nudge {
+  border-left: 4px solid var(--accent-2);
+  background: color-mix(in oklch, var(--panel) 86%, white);
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+.nudge.warning {
+  border-color: var(--accent);
+}
+
+.nudge p {
+  margin: 0;
+}
+
+.nudge-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 140px);
+  gap: 8px;
+  align-items: end;
+}
+
+.nudge-actions form {
+  margin: 0;
+}
+
+.nudge-actions label {
+  margin-bottom: 0;
+}
+
 .small-title {
   font-size: 1.2rem;
 }
@@ -420,7 +457,8 @@ button,
   .masthead.split,
   .action-row,
   .detail-grid,
-  .flywheel-grid {
+  .flywheel-grid,
+  .nudge-actions {
     grid-template-columns: 1fr;
   }
 

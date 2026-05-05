@@ -51,6 +51,10 @@
   </form>
 </section>
 
+{% if error %}
+  <p class="notice danger">{{ error }}</p>
+{% endif %}
+
 <section class="flywheel-summary">
   <article>
     <strong>{{ flywheel.summary.strong_signal_count }}</strong>
@@ -68,9 +72,47 @@
     <strong>{{ flywheel.summary.application_count }}</strong>
     <span>applications</span>
   </article>
+  <article>
+    <strong>{{ flywheel.summary.recommendation_count }}</strong>
+    <span>nudges</span>
+  </article>
 </section>
 
 <section class="flywheel-grid">
+  <section class="panel flywheel-section wide-section">
+    <h2>Recommendation nudges</h2>
+    {% for nudge in flywheel.recommendations %}
+      <article class="memory-row nudge {{ nudge.type }}">
+        <a class="row-title small-title" href="/bets/{{ nudge.target.bet.slug }}">{{ nudge.target.bet.name }}</a>
+        <span>{{ nudge.type }} / score {{ nudge.score }}</span>
+        <p>{{ nudge.rationale }}</p>
+        <p>{{ nudge.next_action }}</p>
+        <div class="chips mini-chips">
+          {% for tag in nudge.matched_tags %}
+            <span class="tag-chip">#{{ tag.slug }}</span>
+          {% endfor %}
+        </div>
+        <div class="nudge-actions">
+          {% if nudge.applyable %}
+            <form method="post" action="/recommendations/apply">
+              <input type="hidden" name="nudge_key" value="{{ nudge.key }}">
+              <input type="hidden" name="return_to" value="/flywheel">
+              <label>Notes <input name="notes" value="Try {{ nudge.source.playbook.name }} on {{ nudge.target.bet.name }}"></label>
+              <button type="submit">Apply</button>
+            </form>
+          {% endif %}
+          <form method="post" action="/recommendations/dismiss">
+            <input type="hidden" name="nudge_key" value="{{ nudge.key }}">
+            <input type="hidden" name="return_to" value="/flywheel">
+            <button type="submit">Dismiss</button>
+          </form>
+        </div>
+      </article>
+    {% else %}
+      <p>No recommendation nudges match.</p>
+    {% endfor %}
+  </section>
+
   <section class="panel flywheel-section">
     <h2>Repeated tags</h2>
     {% for item in flywheel.tag_repeats %}

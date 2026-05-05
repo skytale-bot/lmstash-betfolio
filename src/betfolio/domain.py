@@ -8,11 +8,19 @@ from betfolio.errors import BetfolioError, NotFoundError, ValidationError
 from betfolio.hypotheses import HypothesisMixin
 from betfolio.ledger import LedgerMixin
 from betfolio.playbooks import PlaybookMixin
+from betfolio.recommendations import RecommendationsMixin
 from betfolio.reporting import ReportingMixin
 from betfolio.taxonomy import TaxonomyMixin
 
 
-class BetfolioService(HypothesisMixin, TaxonomyMixin, LedgerMixin, PlaybookMixin, ReportingMixin):
+class BetfolioService(
+    HypothesisMixin,
+    TaxonomyMixin,
+    LedgerMixin,
+    PlaybookMixin,
+    RecommendationsMixin,
+    ReportingMixin,
+):
     def __init__(self, db: Database) -> None:
         self.db = db
 
