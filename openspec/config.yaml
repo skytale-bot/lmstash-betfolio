@@ -21,7 +21,12 @@ context: |
   - Quality gate: ruff format --check, ruff check, mypy, pytest.
 
   Current code shape:
-  - src/betfolio/domain.py owns shared domain services and validation.
+  - src/betfolio/domain.py owns the BetfolioService facade and shared persistence helpers.
+  - src/betfolio/hypotheses.py owns active hypothesis and pivot workflows.
+  - src/betfolio/ledger.py owns stage advancement, exposures, signals, and decisions.
+  - src/betfolio/reporting.py owns read models for bets, playbooks, triage, and bet context.
+  - src/betfolio/domain_types.py owns domain constants, timestamps, slugging, and validation
+    result types.
   - src/betfolio/db.py owns SQLite schema/bootstrap and default playbooks.
   - src/betfolio/app.py owns FastMCP resources/tools/prompts plus web routes.
   - src/betfolio/templates/ and src/betfolio/static/ own the server-rendered UI.
