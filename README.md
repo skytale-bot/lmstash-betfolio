@@ -64,6 +64,16 @@ recipe that can be reused on another bet.
 - MCP exposes extraction through `extract_win`, application through
   `apply_playbook`, and read context through `betfolio://playbooks`
 
+## Flywheel Dashboard
+
+The flywheel dashboard turns portfolio memory into a reusable learning surface.
+
+- `/flywheel` shows repeated audience/channel tags, strong signals, failed
+  hypotheses, reusable playbooks, and recent playbook applications
+- filters support tag, stage, status, decision, and signal weight
+- the dashboard is read-only and does not create recommendations yet
+- MCP exposes the same bounded context through `betfolio://flywheel`
+
 ## Useful Commands
 
 ```bash

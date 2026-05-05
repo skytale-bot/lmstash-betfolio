@@ -28,6 +28,7 @@ async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
         "betfolio://bets",
         "betfolio://playbooks",
         "betfolio://tags",
+        "betfolio://flywheel",
     }
     assert {str(template.uriTemplate) for template in templates} >= {"betfolio://bets/{slug}"}
 
@@ -216,3 +217,71 @@ async def test_mcp_playbook_validation_error(mcp_server):
 
     assert result.data["ok"] is False
     assert "rationale" in result.data["missing"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_flywheel_resource_summarizes_learning_without_internal_ids(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "Flywheel MCP"})
+        await client.call_tool(
+            "update_bet",
+            {
+                "slug": "flywheel-mcp",
+                "fields": {
+                    "audience": "solo founders",
+                    "pain": "launching quietly",
+                    "price_hypothesis": "$19/mo",
+                    "primary_channel": "seo",
+                    "next_marketing_action": "Publish utility",
+                },
+            },
+        )
+        await client.call_tool(
+            "set_hypothesis_tags",
+            {"slug": "flywheel-mcp", "audience_tags": ["Solo Founders"], "channel_tags": ["SEO"]},
+        )
+        await client.call_tool(
+            "record_signal",
+            {"slug": "flywheel-mcp", "kind": "revenue", "value": "$19", "channel_tags": ["SEO"]},
+        )
+        await client.call_tool(
+            "extract_win",
+            {
+                "slug": "flywheel-mcp",
+                "name": "MCP Flywheel Win",
+                "steps": ["Publish utility", "Ask for payment"],
+                "rationale": "Paid search intent",
+            },
+        )
+        await client.call_tool(
+            "apply_playbook",
+            {
+                "slug": "flywheel-mcp",
+                "playbook_slug": "mcp-flywheel-win",
+                "notes": "Reuse search page",
+            },
+        )
+        await client.call_tool(
+            "pivot_bet",
+            {
+                "slug": "flywheel-mcp",
+                "pivot_reason": "Narrower buyer",
+                "fields": {"audience": "micro SaaS founders"},
+            },
+        )
+        resource = await client.read_resource("betfolio://flywheel")
+
+    payload = json.loads(resource[0].text)
+    assert payload["strong_signals"][0]["kind"] == "revenue"
+    assert payload["failed_hypotheses"][0]["pivot_reason"] == "Narrower buyer"
+    assert any(playbook["slug"] == "mcp-flywheel-win" for playbook in payload["reusable_playbooks"])
+    assert payload["applications"][0]["notes"] == "Reuse search page"
+    assert not _contains_key(payload, "id")
+
+
+def _contains_key(value, key: str) -> bool:
+    if isinstance(value, dict):
+        return key in value or any(_contains_key(item, key) for item in value.values())
+    if isinstance(value, list):
+        return any(_contains_key(item, key) for item in value)
+    return False

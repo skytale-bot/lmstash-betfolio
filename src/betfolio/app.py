@@ -16,6 +16,7 @@ from betfolio.config import Settings, load_settings
 from betfolio.db import Database
 from betfolio.domain import BetfolioError, BetfolioService, NotFoundError, ValidationError
 from betfolio.mcp_playbooks import register_playbook_tools
+from betfolio.web_flywheel import register_flywheel_routes
 from betfolio.web_playbooks import register_playbook_routes
 
 PACKAGE_DIR = Path(__file__).parent
@@ -55,6 +56,11 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
     def tags_resource() -> str:
         """Read reusable audience and channel taxonomy tags."""
         return json.dumps({"tags": service.taxonomy()}, default=str)
+
+    @mcp.resource("betfolio://flywheel")
+    def flywheel_resource() -> str:
+        """Read reusable portfolio learning across bets."""
+        return json.dumps(service.flywheel(), default=str)
 
     @mcp.tool
     def create_bet(name: str, slug: str | None = None) -> dict[str, Any]:
@@ -361,6 +367,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         return RedirectResponse(f"/bets/{slug}", status_code=303)
 
     register_playbook_routes(mcp, service, templates, _detail_response)
+    register_flywheel_routes(mcp, service, templates)
 
     @mcp.custom_route("/static/styles.css", methods=["GET"])
     async def styles(request: Request) -> FileResponse:

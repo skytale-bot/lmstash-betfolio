@@ -258,6 +258,64 @@ def test_web_extracts_lists_edits_and_applies_playbook(web_app):
     assert "Reuse for pricing page" in detail.text
 
 
+def test_flywheel_page_renders_navigation_and_filters(web_app):
+    service = web_app.state.betfolio_service
+    service.create_bet("SEO Win")
+    service.update_bet(
+        "seo-win",
+        audience="solo founders",
+        pain="launching quietly",
+        price_hypothesis="$19/mo",
+        primary_channel="seo",
+        next_marketing_action="Publish utility",
+        build_budget=8,
+        audience_tags=["Solo Founders"],
+        channel_tags=["SEO"],
+    )
+    service.log_exposure("seo-win", channel="seo", channel_tags=["SEO"])
+    service.record_signal("seo-win", kind="revenue", value="$19", channel_tags=["SEO"])
+    service.extract_win(
+        "seo-win",
+        name="SEO Win Loop",
+        steps=["Publish utility", "Ask for payment"],
+        rationale="Revenue came from search intent",
+    )
+    service.apply_playbook("seo-win", "seo-win-loop", "Reuse on pricing page")
+    service.pivot_bet("seo-win", pivot_reason="Narrower buyer needed", audience="micro SaaS")
+    service.create_bet("Launch Bet")
+    service.update_bet(
+        "launch-bet",
+        audience="solo founders",
+        pain="manual launches",
+        price_hypothesis="$29/mo",
+        primary_channel="seo",
+        next_marketing_action="Publish launch page",
+        build_budget=4,
+        audience_tags=["Solo Founders"],
+        channel_tags=["SEO"],
+    )
+    service.log_exposure("launch-bet", channel="seo", channel_tags=["SEO"])
+    service.advance_stage("launch-bet", "launch")
+    service.record_signal("launch-bet", kind="signup", weight="high", channel_tags=["SEO"])
+    client = TestClient(web_app)
+
+    page = client.get("/flywheel")
+    tagged = client.get("/flywheel?tag=seo")
+    launch = client.get("/flywheel?stage=launch")
+
+    assert page.status_code == 200
+    assert '<a class="active" href="/flywheel">Flywheel</a>' in page.text
+    assert "SEO Win Loop" in page.text
+    assert "Narrower buyer needed" in page.text
+    assert "Reuse on pricing page" in page.text
+    assert tagged.status_code == 200
+    assert 'value="seo" selected' in tagged.text
+    assert "#seo" in tagged.text
+    assert launch.status_code == 200
+    assert "Launch Bet" in launch.text
+    assert "SEO Win Loop" not in launch.text
+
+
 def test_web_playbook_validation_preserves_entered_data(web_app):
     client = TestClient(web_app)
     client.post("/bets", data={"name": "Invalid Extraction", "slug": ""})

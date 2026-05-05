@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="masthead split">
+  <div>
+    <p class="kicker">Compounding memory</p>
+    <h1>Reuse what already worked.</h1>
+    <p class="lede">Signals, pivots, tags, and playbooks pulled into one portfolio learning surface.</p>
+  </div>
+  <form class="new-bet filter-panel" method="get" action="/flywheel">
+    <label>Tag
+      <select name="tag">
+        <option value="">all tags</option>
+        {% for kind, items in tags.items() %}
+          {% for tag in items %}
+            <option value="{{ tag.slug }}" {% if filters.tag == tag.slug %}selected{% endif %}>#{{ tag.slug }}</option>
+          {% endfor %}
+        {% endfor %}
+      </select>
+    </label>
+    <div class="two">
+      <label>Stage
+        <select name="stage">
+          <option value="">all stages</option>
+          {% for stage in stages %}
+            <option value="{{ stage }}" {% if filters.stage == stage %}selected{% endif %}>{{ stage }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Status
+        <select name="status">
+          <option value="">all statuses</option>
+          {% for status in statuses %}
+            <option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>{{ status }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="two">
+      <label>Decision <input name="decision" value="{{ filters.decision or '' }}" placeholder="double-down"></label>
+      <label>Weight
+        <select name="weight">
+          <option value="">medium/high</option>
+          {% for weight in weights %}
+            <option value="{{ weight }}" {% if filters.weight == weight %}selected{% endif %}>{{ weight }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <button type="submit">Filter</button>
+  </form>
+</section>
+
+<section class="flywheel-summary">
+  <article>
+    <strong>{{ flywheel.summary.strong_signal_count }}</strong>
+    <span>strong signals</span>
+  </article>
+  <article>
+    <strong>{{ flywheel.summary.failed_hypothesis_count }}</strong>
+    <span>failed hypotheses</span>
+  </article>
+  <article>
+    <strong>{{ flywheel.summary.playbook_count }}</strong>
+    <span>playbooks</span>
+  </article>
+  <article>
+    <strong>{{ flywheel.summary.application_count }}</strong>
+    <span>applications</span>
+  </article>
+</section>
+
+<section class="flywheel-grid">
+  <section class="panel flywheel-section">
+    <h2>Repeated tags</h2>
+    {% for item in flywheel.tag_repeats %}
+      <article class="memory-row">
+        <strong>#{{ item.tag.slug }}</strong>
+        <span>{{ item.count }} uses</span>
+        {% if item.bets %}
+          <p>{{ item.bets|map(attribute='name')|join(', ') }}</p>
+        {% endif %}
+        {% if item.playbooks %}
+          <p>{{ item.playbooks|map(attribute='name')|join(', ') }}</p>
+        {% endif %}
+      </article>
+    {% else %}
+      <p>No repeated tags yet.</p>
+    {% endfor %}
+  </section>
+
+  <section class="panel flywheel-section">
+    <h2>Strong signals</h2>
+    {% for signal in flywheel.strong_signals %}
+      <article class="memory-row">
+        <a class="row-title small-title" href="/bets/{{ signal.bet.slug }}">{{ signal.bet.name }}</a>
+        <p>{{ signal.kind }} / {{ signal.weight }} / {{ signal.value or signal.source or signal.occurred_at }}</p>
+        <div class="chips mini-chips">
+          {% for tag in signal.tags %}
+            <span class="tag-chip">#{{ tag.slug }}</span>
+          {% endfor %}
+        </div>
+      </article>
+    {% else %}
+      <p>No strong signal yet.</p>
+    {% endfor %}
+  </section>
+
+  <section class="panel flywheel-section">
+    <h2>Failed hypotheses</h2>
+    {% for failure in flywheel.failed_hypotheses %}
+      <article class="memory-row">
+        <a class="row-title small-title" href="/bets/{{ failure.bet.slug }}">{{ failure.bet.name }}</a>
+        <p>{{ failure.pivot_reason }}</p>
+        <p>{{ failure.outcome or "Outcome not recorded." }}</p>
+        <div class="chips mini-chips">
+          {% for tag in failure.tags %}
+            <span class="tag-chip">#{{ tag.slug }}</span>
+          {% endfor %}
+        </div>
+      </article>
+    {% else %}
+      <p>No archived hypothesis yet.</p>
+    {% endfor %}
+  </section>
+
+  <section class="panel flywheel-section">
+    <h2>Reusable playbooks</h2>
+    {% for playbook in flywheel.reusable_playbooks %}
+      <article class="memory-row">
+        <strong>{{ playbook.name }}</strong>
+        <span>{{ "seeded" if playbook.is_default else "extracted" }} / {{ playbook.application_count }} applications</span>
+        <p>{{ playbook.summary or playbook.source_rationale or playbook.steps|join(" / ") }}</p>
+        <div class="chips mini-chips">
+          {% for tag in playbook.tags %}
+            <span class="tag-chip">#{{ tag.slug }}</span>
+          {% endfor %}
+        </div>
+      </article>
+    {% else %}
+      <p>No reusable playbooks match.</p>
+    {% endfor %}
+  </section>
+
+  <section class="panel flywheel-section wide-section">
+    <h2>Recent applications</h2>
+    {% for application in flywheel.applications %}
+      <article class="memory-row">
+        <a class="row-title small-title" href="/bets/{{ application.bet.slug }}">{{ application.bet.name }}</a>
+        <p><strong>{{ application.playbook.name }}</strong> / {{ application.applied_at }}</p>
+        <p>{{ application.notes }}</p>
+      </article>
+    {% else %}
+      <p>No playbook applications yet.</p>
+    {% endfor %}
+  </section>
+</section>
+{% endblock %}

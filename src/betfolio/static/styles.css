@@ -348,6 +348,69 @@ button,
   border-color: var(--accent-2);
 }
 
+.filter-panel {
+  align-self: start;
+}
+
+.flywheel-summary,
+.flywheel-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.flywheel-summary {
+  grid-template-columns: repeat(4, minmax(140px, 1fr));
+  margin-bottom: 16px;
+}
+
+.flywheel-summary article {
+  border-top: 3px solid var(--ink);
+  background: var(--panel);
+  padding: 16px;
+}
+
+.flywheel-summary strong {
+  display: block;
+  color: var(--accent);
+  font-family: "Iowan Old Style", Georgia, serif;
+  font-size: clamp(1.8rem, 4vw, 3.2rem);
+  line-height: 1;
+}
+
+.flywheel-summary span,
+.memory-row span {
+  color: var(--muted);
+}
+
+.flywheel-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+.flywheel-section {
+  display: grid;
+  gap: 12px;
+}
+
+.wide-section {
+  grid-column: 1 / -1;
+}
+
+.memory-row {
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+  padding-top: 12px;
+}
+
+.memory-row p {
+  margin: 0;
+}
+
+.small-title {
+  font-size: 1.2rem;
+}
+
 .empty {
   max-width: 460px;
   padding: 28px;
@@ -356,7 +419,8 @@ button,
 @media (max-width: 860px) {
   .masthead.split,
   .action-row,
-  .detail-grid {
+  .detail-grid,
+  .flywheel-grid {
     grid-template-columns: 1fr;
   }
 
@@ -367,6 +431,10 @@ button,
   .board {
     grid-template-columns: 1fr;
     overflow: visible;
+  }
+
+  .flywheel-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -386,6 +454,10 @@ button,
   }
 
   .two {
+    grid-template-columns: 1fr;
+  }
+
+  .flywheel-summary {
     grid-template-columns: 1fr;
   }
 }

@@ -1,10 +1,17 @@
 # mypy: disable-error-code=attr-defined
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import Any
 
 from betfolio.db import row_to_dict
-from betfolio.domain_types import BUILD_FOCUSED_STAGES, ValidationResult
+from betfolio.domain_types import (
+    BUILD_FOCUSED_STAGES,
+    SIGNAL_WEIGHTS,
+    STAGES,
+    ValidationResult,
+    slugify,
+)
 
 
 class ReportingMixin:
@@ -120,6 +127,88 @@ class ReportingMixin:
             "tags": hypothesis["tags"],
         }
 
+    def flywheel(self, filters: dict[str, Any] | None = None) -> dict[str, Any]:
+        active_filters = self._flywheel_filters(filters)
+        with self.db.connect() as conn:
+            bets = [dict(row) for row in conn.execute("SELECT * FROM bets").fetchall()]
+            bet_by_id = {bet["id"]: bet for bet in bets}
+            latest_decisions = self._latest_decisions_by_bet(conn)
+            hypotheses = [
+                self._decorate_hypothesis(conn, dict(row))
+                for row in conn.execute(
+                    "SELECT * FROM hypotheses ORDER BY archived_at DESC, created_at DESC, id DESC"
+                ).fetchall()
+            ]
+            playbook_rows = [
+                dict(row)
+                for row in conn.execute(
+                    "SELECT * FROM playbooks ORDER BY is_default DESC, name"
+                ).fetchall()
+            ]
+            application_counts = self._playbook_application_counts(conn)
+            applications = self._flywheel_applications(conn, bet_by_id, active_filters)
+
+            filtered_hypotheses = [
+                hypothesis
+                for hypothesis in hypotheses
+                if self._flywheel_record_matches(
+                    bet_by_id.get(hypothesis["bet_id"]),
+                    hypothesis["tags"],
+                    active_filters,
+                    latest_decisions,
+                )
+            ]
+            playbooks = [
+                self._flywheel_playbook(conn, playbook, application_counts.get(playbook["id"], 0))
+                for playbook in playbook_rows
+            ]
+            reusable_playbooks = [
+                playbook
+                for playbook in playbooks
+                if self._flywheel_playbook_matches(
+                    playbook,
+                    active_filters,
+                    latest_decisions,
+                    bet_by_id,
+                )
+            ]
+            strong_signals = self._flywheel_signals(
+                conn, bet_by_id, active_filters, latest_decisions
+            )
+            failed_hypotheses = [
+                self._flywheel_failed_hypothesis(bet_by_id[hypothesis["bet_id"]], hypothesis)
+                for hypothesis in filtered_hypotheses
+                if hypothesis["status"] == "archived"
+            ][:20]
+            tag_repeats = self._flywheel_tag_repeats(
+                filtered_hypotheses,
+                reusable_playbooks,
+                bet_by_id,
+            )
+        return {
+            "summary": {
+                "filters": active_filters,
+                "bet_count": sum(
+                    self._flywheel_record_matches(
+                        bet,
+                        [],
+                        {key: value for key, value in active_filters.items() if key != "tag"},
+                        latest_decisions,
+                    )
+                    for bet in bets
+                ),
+                "strong_signal_count": len(strong_signals),
+                "failed_hypothesis_count": len(failed_hypotheses),
+                "playbook_count": len(reusable_playbooks),
+                "application_count": len(applications),
+            },
+            "tag_repeats": tag_repeats,
+            "strong_signals": strong_signals,
+            "failed_hypotheses": failed_hypotheses,
+            "reusable_playbooks": reusable_playbooks,
+            "applications": applications,
+        }
+
     def _has_exposure(self, hypothesis_id: int) -> bool:
         with self.db.connect() as conn:
             row = conn.execute(
@@ -134,3 +223,290 @@ class ReportingMixin:
         if not signals:
             return None
         return sorted(signals, key=lambda signal: weights[signal["weight"]], reverse=True)[0]
+
+    def _flywheel_filters(self, filters: dict[str, Any] | None) -> dict[str, str]:
+        filters = filters or {}
+        active: dict[str, str] = {}
+        if filters.get("tag"):
+            active["tag"] = slugify(str(filters["tag"]).lstrip("#"))
+        if filters.get("stage") in STAGES:
+            active["stage"] = str(filters["stage"])
+        if filters.get("status"):
+            active["status"] = str(filters["status"]).strip()
+        decision = filters.get("decision")
+        if decision:
+            active["decision"] = str(decision).strip()
+        weight = str(filters.get("weight", "")).strip().lower()
+        if weight in SIGNAL_WEIGHTS:
+            active["weight"] = weight
+        return active
+
+    def _latest_decisions_by_bet(self, conn: Any) -> dict[int, dict[str, Any]]:
+        rows = conn.execute(
+            """
+            SELECT decisions.*
+            FROM decisions
+            JOIN (
+                SELECT bet_id, MAX(id) AS id
+                FROM decisions
+                GROUP BY bet_id
+            ) latest ON latest.id = decisions.id
+            """
+        ).fetchall()
+        return {row["bet_id"]: dict(row) for row in rows}
+
+    def _playbook_application_counts(self, conn: Any) -> dict[int, int]:
+        rows = conn.execute(
+            """
+            SELECT playbook_id, COUNT(*) AS count
+            FROM playbook_applications
+            GROUP BY playbook_id
+            """
+        ).fetchall()
+        return {row["playbook_id"]: row["count"] for row in rows}
+
+    def _flywheel_signals(
+        self,
+        conn: Any,
+        bet_by_id: dict[int, dict[str, Any]],
+        filters: dict[str, str],
+        latest_decisions: dict[int, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        rows = conn.execute(
+            """
+            SELECT signals.*
+            FROM signals
+            ORDER BY occurred_at DESC, id DESC
+            """
+        ).fetchall()
+        signals = []
+        for row in rows:
+            signal = self._decorate_subject(conn, dict(row), "signal_tags", "signal_id")
+            if filters.get("weight"):
+                if signal["weight"] != filters["weight"]:
+                    continue
+            elif signal["weight"] == "low":
+                continue
+            bet = bet_by_id.get(signal["bet_id"])
+            hypothesis = row_to_dict(
+                conn.execute(
+                    "SELECT * FROM hypotheses WHERE id = ?",
+                    (signal["hypothesis_id"],),
+                ).fetchone()
+            )
+            if bet is None or hypothesis is None:
+                continue
+            hypothesis = self._decorate_hypothesis(conn, hypothesis)
+            tags = self._merge_tags(signal["tags"], hypothesis["tags"])
+            if not self._flywheel_record_matches(bet, tags, filters, latest_decisions):
+                continue
+            signals.append(
+                {
+                    "bet": self._public_bet(bet),
+                    "hypothesis": self._public_hypothesis(hypothesis),
+                    "kind": signal["kind"],
+                    "weight": signal["weight"],
+                    "source": signal["source"],
+                    "notes": signal["notes"],
+                    "value": signal["value"],
+                    "occurred_at": signal["occurred_at"],
+                    "tags": tags,
+                }
+            )
+        return signals[:20]
+
+    def _flywheel_failed_hypothesis(
+        self,
+        bet: dict[str, Any],
+        hypothesis: dict[str, Any],
+    ) -> dict[str, Any]:
+        return {
+            "bet": self._public_bet(bet),
+            "hypothesis": self._public_hypothesis(hypothesis),
+            "pivot_reason": hypothesis["pivot_reason"],
+            "outcome": hypothesis["outcome"],
+            "archived_at": hypothesis["archived_at"],
+            "tags": hypothesis["tags"],
+        }
+
+    def _flywheel_playbook(
+        self,
+        conn: Any,
+        playbook: dict[str, Any],
+        application_count: int,
+    ) -> dict[str, Any]:
+        public = self._public_playbook(conn, playbook)
+        return {
+            **public,
+            "application_count": application_count,
+        }
+
+    def _flywheel_applications(
+        self,
+        conn: Any,
+        bet_by_id: dict[int, dict[str, Any]],
+        filters: dict[str, str],
+    ) -> list[dict[str, Any]]:
+        rows = conn.execute(
+            """
+            SELECT *
+            FROM playbook_applications
+            ORDER BY applied_at DESC, id DESC
+            LIMIT 50
+            """
+        ).fetchall()
+        latest_decisions = self._latest_decisions_by_bet(conn)
+        applications = []
+        for row in rows:
+            application = dict(row)
+            bet = bet_by_id.get(application["bet_id"])
+            hypothesis = row_to_dict(
+                conn.execute(
+                    "SELECT * FROM hypotheses WHERE id = ?",
+                    (application["hypothesis_id"],),
+                ).fetchone()
+            )
+            if bet is None or hypothesis is None:
+                continue
+            hypothesis = self._decorate_hypothesis(conn, hypothesis)
+            public_application = self._public_playbook_application(conn, application)
+            tags = self._merge_tags(public_application["playbook"]["tags"], hypothesis["tags"])
+            if not self._flywheel_record_matches(bet, tags, filters, latest_decisions):
+                continue
+            applications.append(
+                {
+                    "bet": self._public_bet(bet),
+                    "hypothesis": self._public_hypothesis(hypothesis),
+                    "playbook": public_application["playbook"],
+                    "notes": public_application["notes"],
+                    "applied_at": public_application["applied_at"],
+                    "tags": tags,
+                }
+            )
+        return applications[:20]
+
+    def _flywheel_tag_repeats(
+        self,
+        hypotheses: list[dict[str, Any]],
+        playbooks: list[dict[str, Any]],
+        bet_by_id: dict[int, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        repeats: dict[tuple[str, str], dict[str, Any]] = {}
+        related_bets: dict[tuple[str, str], dict[str, dict[str, Any]]] = defaultdict(dict)
+        related_playbooks: dict[tuple[str, str], dict[str, dict[str, Any]]] = defaultdict(dict)
+        for hypothesis in hypotheses:
+            for tag in hypothesis["tags"]:
+                key = (tag["kind"], tag["slug"])
+                repeats.setdefault(key, {"tag": tag, "count": 0})
+                repeats[key]["count"] += 1
+        for playbook in playbooks:
+            for tag in playbook["tags"]:
+                key = (tag["kind"], tag["slug"])
+                repeats.setdefault(key, {"tag": tag, "count": 0})
+                repeats[key]["count"] += 1
+                related_playbooks[key][playbook["slug"]] = {
+                    "slug": playbook["slug"],
+                    "name": playbook["name"],
+                    "is_default": playbook["is_default"],
+                }
+        for hypothesis in hypotheses:
+            bet = bet_by_id[hypothesis["bet_id"]]
+            for tag in hypothesis["tags"]:
+                key = (tag["kind"], tag["slug"])
+                related_bets[key][bet["slug"]] = self._public_bet(bet)
+        items = []
+        for key, item in repeats.items():
+            if item["count"] < 2:
+                continue
+            items.append(
+                {
+                    "tag": item["tag"],
+                    "count": item["count"],
+                    "bets": list(related_bets[key].values())[:5],
+                    "playbooks": list(related_playbooks[key].values())[:5],
+                }
+            )
+        return sorted(items, key=lambda item: (-item["count"], item["tag"]["slug"]))[:20]
+
+    def _flywheel_playbook_matches(
+        self,
+        playbook: dict[str, Any],
+        filters: dict[str, str],
+        latest_decisions: dict[int, dict[str, Any]],
+        bet_by_id: dict[int, dict[str, Any]],
+    ) -> bool:
+        if filters.get("tag") and not self._has_tag(playbook["tags"], filters["tag"]):
+            return False
+        source_bet = playbook["source"].get("bet")
+        if source_bet is None:
+            return not any(key in filters for key in {"stage", "status", "decision"})
+        if filters.get("stage") and source_bet["stage"] != filters["stage"]:
+            return False
+        if filters.get("status") and source_bet["status"] != filters["status"]:
+            return False
+        if filters.get("decision"):
+            for decision in latest_decisions.values():
+                bet = bet_by_id.get(decision["bet_id"])
+                if (
+                    bet
+                    and decision["decision_type"] == filters["decision"]
+                    and source_bet["slug"] == bet["slug"]
+                ):
+                    return True
+            return False
+        return True
+
+    def _flywheel_record_matches(
+        self,
+        bet: dict[str, Any] | None,
+        tags: list[dict[str, Any]],
+        filters: dict[str, str],
+        latest_decisions: dict[int, dict[str, Any]],
+    ) -> bool:
+        if bet is None:
+            return False
+        if filters.get("tag") and not self._has_tag(tags, filters["tag"]):
+            return False
+        if filters.get("stage") and bet["stage"] != filters["stage"]:
+            return False
+        if filters.get("status") and bet["status"] != filters["status"]:
+            return False
+        if filters.get("decision"):
+            decision = latest_decisions.get(bet["id"])
+            if decision is None or decision["decision_type"] != filters["decision"]:
+                return False
+        return True
+
+    def _has_tag(self, tags: list[dict[str, Any]], slug: str) -> bool:
+        return any(tag["slug"] == slug for tag in tags)
+
+    def _merge_tags(
+        self,
+        first: list[dict[str, Any]],
+        second: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        merged: dict[tuple[str, str], dict[str, Any]] = {}
+        for tag in [*first, *second]:
+            merged[(tag["kind"], tag["slug"])] = tag
+        return sorted(merged.values(), key=lambda tag: (tag["kind"], tag["slug"]))
+
+    def _public_bet(self, bet: dict[str, Any]) -> dict[str, Any]:
+        return {key: bet[key] for key in ["slug", "name", "stage", "status"]}
+
+    def _public_hypothesis(self, hypothesis: dict[str, Any]) -> dict[str, Any]:
+        return {
+            key: hypothesis[key]
+            for key in [
+                "version",
+                "status",
+                "audience",
+                "pain",
+                "price_hypothesis",
+                "primary_channel",
+                "pivot_reason",
+                "outcome",
+                "created_at",
+                "archived_at",
+                "tags",
+            ]
+        }

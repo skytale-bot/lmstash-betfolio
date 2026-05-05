@@ -263,6 +263,88 @@ def test_playbook_migration_preserves_legacy_defaults(tmp_path):
     )
 
 
+def test_flywheel_empty_state_includes_seed_playbooks(service):
+    flywheel = service.flywheel()
+
+    assert flywheel["summary"]["bet_count"] == 0
+    assert flywheel["summary"]["playbook_count"] >= 3
+    assert flywheel["tag_repeats"]
+    assert flywheel["strong_signals"] == []
+    assert flywheel["failed_hypotheses"] == []
+    assert any(playbook["is_default"] for playbook in flywheel["reusable_playbooks"])
+
+
+def test_flywheel_summarizes_learning_filters_and_hides_internal_ids(service):
+    service.create_bet("SEO Win")
+    service.update_bet(
+        "seo-win",
+        audience="solo founders",
+        pain="launching quietly",
+        price_hypothesis="$19/mo",
+        primary_channel="seo",
+        next_marketing_action="Publish utility",
+        build_budget=8,
+        audience_tags=["Solo Founders"],
+        channel_tags=["SEO"],
+    )
+    service.log_exposure("seo-win", channel="seo", channel_tags=["SEO"])
+    service.record_signal("seo-win", kind="revenue", value="$19", channel_tags=["SEO"])
+    service.extract_win(
+        "seo-win",
+        name="SEO Win Loop",
+        steps=["Publish utility", "Ask for payment"],
+        rationale="Revenue came from search intent",
+    )
+    service.apply_playbook("seo-win", "seo-win-loop", "Reuse on a pricing page")
+    service.pivot_bet(
+        "seo-win",
+        pivot_reason="Narrower buyer needed",
+        outcome="Original ICP was interested but slow",
+        audience="micro SaaS founders",
+    )
+    service.create_bet("Launch Bet")
+    service.update_bet(
+        "launch-bet",
+        audience="solo founders",
+        pain="manual launches",
+        price_hypothesis="$29/mo",
+        primary_channel="seo",
+        next_marketing_action="Ship public page",
+        build_budget=4,
+        audience_tags=["Solo Founders"],
+        channel_tags=["SEO"],
+    )
+    service.log_exposure("launch-bet", channel="seo", channel_tags=["SEO"])
+    service.advance_stage("launch-bet", "launch")
+
+    flywheel = service.flywheel()
+    tagged = service.flywheel({"tag": "seo"})
+    launch = service.flywheel({"stage": "launch"})
+    high = service.flywheel({"weight": "high"})
+
+    assert any(tag["tag"]["slug"] == "seo" for tag in flywheel["tag_repeats"])
+    assert flywheel["strong_signals"][0]["kind"] == "revenue"
+    assert flywheel["failed_hypotheses"][0]["pivot_reason"] == "Narrower buyer needed"
+    assert any(playbook["slug"] == "seo-win-loop" for playbook in flywheel["reusable_playbooks"])
+    assert flywheel["applications"][0]["notes"] == "Reuse on a pricing page"
+    assert {signal["weight"] for signal in high["strong_signals"]} == {"high"}
+    assert all(_entry_has_tag(signal, "seo") for signal in tagged["strong_signals"])
+    assert {signal["bet"]["stage"] for signal in launch["strong_signals"]} == set()
+    assert all(
+        "id" not in item for section in flywheel.values() for item in _section_items(section)
+    )
+
+
+def _entry_has_tag(entry: dict, slug: str) -> bool:
+    return any(tag["slug"] == slug for tag in entry.get("tags", []))
+
+
+def _section_items(section):
+    if isinstance(section, list):
+        return section
+    return []
+
+
 def test_create_edit_and_validate_user_playbooks(service):
     playbook = service.create_playbook(
         name="SEO Lead Magnet",
