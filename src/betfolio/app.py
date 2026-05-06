@@ -8,6 +8,7 @@ from typing import Any
 from fastmcp import FastMCP
 from starlette.applications import Starlette
 from starlette.datastructures import FormData
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, RedirectResponse
 from starlette.templating import Jinja2Templates
@@ -19,6 +20,7 @@ from betfolio.mcp_assets import register_asset_tools
 from betfolio.mcp_build_sessions import register_build_session_tools
 from betfolio.mcp_playbooks import register_playbook_tools
 from betfolio.mcp_recommendations import register_recommendation_tools
+from betfolio.security import CsrfMiddleware, SecurityHeadersMiddleware, csrf_context
 from betfolio.web_assets import register_asset_routes
 from betfolio.web_build_logs import register_build_log_routes
 from betfolio.web_build_sessions import register_build_session_routes
@@ -28,7 +30,7 @@ from betfolio.web_public import register_public_routes
 from betfolio.web_recommendations import register_recommendation_routes
 
 PACKAGE_DIR = Path(__file__).parent
-templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+templates = Jinja2Templates(directory=PACKAGE_DIR / "templates", context_processors=[csrf_context])
 
 
 def create_service(database_path: Path | str) -> BetfolioService:
@@ -404,6 +406,13 @@ def create_app(settings: Settings | None = None) -> Starlette:
         return FileResponse(PACKAGE_DIR / "static" / "styles.css", media_type="text/css")
 
     app = mcp.http_app(path=settings.mcp_path)
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(
+        CsrfMiddleware,
+        secret=settings.csrf_secret,
+        exclude_path_prefixes=(settings.mcp_path.rstrip("/") or "/",),
+    )
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
     app.state.betfolio_service = service
     app.state.fastmcp = mcp
     return app

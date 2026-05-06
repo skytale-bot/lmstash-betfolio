@@ -47,6 +47,7 @@
 
 <section class="detail-grid">
   <form class="panel" method="post" action="/assets">
+    {{ csrf_input|safe }}
     <h2>Create asset</h2>
     <label>Kind
       <select name="kind">
@@ -88,6 +89,7 @@
             <p>Source: {{ asset.source.bet|map(attribute='name')|join(', ') }}</p>
           {% endif %}
           <form method="post" action="/assets/{{ asset.slug }}/edit">
+            {{ csrf_input|safe }}
             <label>Name <input name="name" value="{{ asset.name }}"></label>
             <label>Kind
               <select name="kind">
@@ -111,6 +113,7 @@
             <button type="submit">Update asset</button>
           </form>
           <form method="post" action="/assets/{{ asset.slug }}/archive">
+            {{ csrf_input|safe }}
             <button type="submit">Archive</button>
           </form>
         </article>

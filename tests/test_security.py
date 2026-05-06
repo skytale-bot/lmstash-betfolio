@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from starlette.testclient import TestClient
+
+from betfolio.config import Settings, load_settings
+from betfolio.db import Database
+from betfolio.security import CSRF_COOKIE_NAME, CSRF_FORM_FIELD
+from tests.helpers import CsrfTestClient
+
+
+def test_csrf_token_renders_and_valid_post_succeeds(web_app) -> None:
+    client = CsrfTestClient(web_app)
+
+    page = client.get("/bets")
+    created = client.post(
+        "/bets",
+        data={"name": "Protected Bet", "slug": ""},
+        follow_redirects=False,
+    )
+
+    assert page.status_code == 200
+    assert CSRF_COOKIE_NAME in client.cookies
+    assert f'name="{CSRF_FORM_FIELD}"' in page.text
+    assert created.status_code == 303
+
+
+def test_csrf_rejects_missing_token(web_app) -> None:
+    client = TestClient(web_app)
+
+    response = client.post(
+        "/bets",
+        data={"name": "Forged Bet", "slug": ""},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 403
+    assert "CSRF token is invalid" in response.text
+    assert web_app.state.betfolio_service.list_bets() == []
+
+
+def test_security_headers_are_applied(web_app) -> None:
+    response = TestClient(web_app).get("/today")
+
+    assert response.headers["content-security-policy"] == (
+        "default-src 'self'; base-uri 'self'; form-action 'self'"
+    )
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["referrer-policy"] == "same-origin"
+    assert response.headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
+
+
+def test_trusted_host_rejects_unexpected_host(web_app) -> None:
+    response = TestClient(web_app).get("/today", headers={"host": "evil.example"})
+
+    assert response.status_code == 400
+
+
+def test_load_settings_defaults_to_non_dev_and_parses_security_env(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("BETFOLIO_DB", str(tmp_path / "betfolio.sqlite3"))
+    monkeypatch.setenv("BETFOLIO_HOST", "0.0.0.0")  # noqa: S104
+    monkeypatch.setenv("BETFOLIO_DEV", "yes")
+    monkeypatch.setenv("BETFOLIO_ALLOWED_HOSTS", "betfolio.test,127.0.0.1")
+    monkeypatch.setenv("BETFOLIO_CSRF_SECRET", "stable-test-secret")
+    monkeypatch.setenv("BETFOLIO_LOG_LEVEL", "debug")
+
+    settings = load_settings()
+
+    assert settings.dev_mode is True
+    assert settings.allowed_hosts == ("betfolio.test", "127.0.0.1")
+    assert settings.csrf_secret == "stable-test-secret"  # noqa: S105
+    assert settings.log_level == "DEBUG"
+
+
+def test_settings_dev_mode_default_is_false(tmp_path: Path) -> None:
+    settings = Settings(database_path=tmp_path / "betfolio.sqlite3")
+
+    assert settings.dev_mode is False
+
+
+def test_sqlite_uses_wal_and_normal_synchronous(tmp_path: Path) -> None:
+    db = Database(tmp_path / "betfolio.sqlite3")
+
+    with db.connect() as conn:
+        journal_mode = conn.execute("PRAGMA journal_mode").fetchone()
+        synchronous = conn.execute("PRAGMA synchronous").fetchone()
+
+    assert journal_mode is not None
+    assert synchronous is not None
+    assert journal_mode[0] == "wal"
+    assert synchronous[0] == 1

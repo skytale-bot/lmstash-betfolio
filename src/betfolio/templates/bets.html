@@ -7,6 +7,7 @@
     <h1>Experiments, not project progress.</h1>
   </div>
   <form class="new-bet" method="post" action="/bets">
+    {{ csrf_input|safe }}
     <label>
       Name
       <input name="name" placeholder="Tiny SEO utility" required>

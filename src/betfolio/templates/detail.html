@@ -13,6 +13,7 @@
 
 <section class="detail-grid">
   <form class="panel evidence" method="post" action="/bets/{{ bet.slug }}/update">
+    {{ csrf_input|safe }}
     <h2>Evidence</h2>
     <label>Name <input name="name" value="{{ bet.name }}"></label>
     <label>Audience <input name="audience" value="{{ active_hypothesis.audience }}"></label>
@@ -62,6 +63,7 @@
     {% endif %}
 
     <form method="post" action="/bets/{{ bet.slug }}/advance">
+      {{ csrf_input|safe }}
       <label>Advance stage
         <select name="stage">
           {% for value in ["problem", "offer", "price", "exposure", "tiny-build", "launch", "signal", "decision"] %}
@@ -94,6 +96,7 @@
   </aside>
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/exposures">
+    {{ csrf_input|safe }}
     <h2>Log exposure</h2>
     <label>Channel <input name="channel" value="{{ active_hypothesis.primary_channel }}" required></label>
     <label>Audience <input name="audience" value="{{ active_hypothesis.audience }}"></label>
@@ -106,6 +109,7 @@
   </form>
 
   <form class="panel pivot-panel" method="post" action="/bets/{{ bet.slug }}/pivot">
+    {{ csrf_input|safe }}
     <h2>Pivot hypothesis</h2>
     <label>Pivot reason <textarea name="pivot_reason" required>{{ pivot_form.pivot_reason or "" }}</textarea></label>
     <label>Outcome <textarea name="outcome">{{ pivot_form.outcome or "" }}</textarea></label>
@@ -121,6 +125,7 @@
   </form>
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/signals">
+    {{ csrf_input|safe }}
     <h2>Record signal</h2>
     <label>Kind <input name="kind" placeholder="signup, preorder, revenue" required></label>
     <label>Weight
@@ -140,6 +145,7 @@
   </form>
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/build-sessions">
+    {{ csrf_input|safe }}
     <h2>Log build session</h2>
     <label>Minutes <input type="number" name="minutes" value="{{ build_session_form.minutes or '' }}"></label>
     <label>Summary <input name="summary" value="{{ build_session_form.summary or '' }}" placeholder="Shipped onboarding copy"></label>
@@ -149,6 +155,7 @@
   </form>
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/decide">
+    {{ csrf_input|safe }}
     <h2>Decision</h2>
     <label>Type
       <select name="decision_type">
@@ -164,6 +171,7 @@
   <section class="panel build-log-panel">
     <h2>Build log</h2>
     <form method="post" action="/bets/{{ bet.slug }}/build-log">
+      {{ csrf_input|safe }}
       <label>Public title <input name="title" value="{{ build_log_form.title or '' }}"></label>
       <label>Public body <textarea name="body">{{ build_log_form.body or '' }}</textarea></label>
       <button type="submit">Save draft</button>
@@ -174,15 +182,18 @@
         <article class="build-log-entry">
           <p class="entry-meta">{{ entry.status }}{% if entry.source_type %} / {{ entry.source_type }} #{{ entry.source_id }}{% endif %}</p>
           <form method="post" action="/bets/{{ bet.slug }}/build-log/{{ entry.id }}/update">
+            {{ csrf_input|safe }}
             <label>Title <input name="title" value="{{ entry.title }}"></label>
             <label>Body <textarea name="body">{{ entry.body }}</textarea></label>
             <button type="submit">Update</button>
           </form>
           <div class="button-row">
             <form method="post" action="/bets/{{ bet.slug }}/build-log/{{ entry.id }}/publish">
+              {{ csrf_input|safe }}
               <button type="submit">Publish</button>
             </form>
             <form method="post" action="/bets/{{ bet.slug }}/build-log/{{ entry.id }}/unpublish">
+              {{ csrf_input|safe }}
               <button type="submit">Unpublish</button>
             </form>
           </div>
@@ -194,6 +205,7 @@
   </section>
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/extract-win">
+    {{ csrf_input|safe }}
     <h2>Extract win</h2>
     <label>Name <input name="name" value="{{ extract_form.name or '' }}" placeholder="SEO lead magnet loop"></label>
     <label>Summary <textarea name="summary">{{ extract_form.summary or '' }}</textarea></label>
@@ -209,6 +221,7 @@
   </form>
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/apply-playbook">
+    {{ csrf_input|safe }}
     <h2>Apply playbook</h2>
     <label>Playbook
       <select name="playbook_slug">
@@ -223,6 +236,7 @@
   </form>
 
   <form class="panel" method="post" action="/bets/{{ bet.slug }}/assets">
+    {{ csrf_input|safe }}
     <h2>Create asset</h2>
     <label>Kind
       <select name="kind">
@@ -259,6 +273,7 @@
     {% for exposure in exposures %}
       <p><strong>{{ exposure.channel }}</strong> {{ exposure.count }} / {{ exposure.occurred_at }}</p>
       <form class="inline-action" method="post" action="/bets/{{ bet.slug }}/build-log/source">
+        {{ csrf_input|safe }}
         <input type="hidden" name="source_type" value="exposure">
         <input type="hidden" name="source_id" value="{{ exposure.id }}">
         <button type="submit">Draft build log</button>
@@ -278,6 +293,7 @@
     {% for signal in signals %}
       <p><strong>{{ signal.kind }}</strong> {{ signal.weight }} / {{ signal.occurred_at }}</p>
       <form class="inline-action" method="post" action="/bets/{{ bet.slug }}/build-log/source">
+        {{ csrf_input|safe }}
         <input type="hidden" name="source_type" value="signal">
         <input type="hidden" name="source_id" value="{{ signal.id }}">
         <button type="submit">Draft build log</button>
@@ -297,6 +313,7 @@
     {% for decision in decisions %}
       <p><strong>{{ decision.decision_type }}</strong> {{ decision.decided_at }}</p>
       <form class="inline-action" method="post" action="/bets/{{ bet.slug }}/build-log/source">
+        {{ csrf_input|safe }}
         <input type="hidden" name="source_type" value="decision">
         <input type="hidden" name="source_id" value="{{ decision.id }}">
         <button type="submit">Draft build log</button>

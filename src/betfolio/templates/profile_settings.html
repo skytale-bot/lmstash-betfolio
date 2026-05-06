@@ -17,6 +17,7 @@
 {% endif %}
 
 <form class="panel profile-form" method="post" action="/profile">
+  {{ csrf_input|safe }}
   <label>Handle <input name="handle" value="{{ profile.handle }}" placeholder="sergey"></label>
   <label>Display name <input name="display_name" value="{{ profile.display_name }}" placeholder="Sergey Parfenyuk"></label>
   <label>Bio <textarea name="bio" placeholder="Small bets, shipping in public.">{{ profile.bio }}</textarea></label>

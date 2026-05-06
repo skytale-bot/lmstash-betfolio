@@ -10,6 +10,17 @@ uv run betfolio
 ```
 
 The web UI runs at `http://127.0.0.1:8000`.
+Auto-reload is off by default; run with `BETFOLIO_DEV=1 uv run betfolio`
+when you want development reloads.
+
+Useful runtime settings:
+
+- `BETFOLIO_DB`: SQLite path, default `.betfolio/betfolio.sqlite3`
+- `BETFOLIO_HOST` / `BETFOLIO_PORT`: bind address and port
+- `BETFOLIO_MCP_PATH`: MCP endpoint path, default `/mcp`
+- `BETFOLIO_ALLOWED_HOSTS`: comma-separated Host header allowlist
+- `BETFOLIO_CSRF_SECRET`: stable CSRF signing secret for long-running or tunneled servers
+- `BETFOLIO_LOG_LEVEL`: stdlib log level, default `INFO`
 
 ## ChatGPT MCP Setup
 
@@ -24,6 +35,10 @@ Example connector URL:
 ```text
 https://example-tunnel.ngrok.app/mcp
 ```
+
+Keep the web UI local unless the tunnel or reverse proxy adds access control.
+Betfolio protects browser form submissions with CSRF tokens and security headers,
+but it does not include user login or session auth yet.
 
 ## Pivot Workflow
 
@@ -163,4 +178,6 @@ uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy src tests
+uv export --extra dev --format requirements-txt --no-hashes --no-emit-project --locked --output-file /tmp/betfolio-requirements-audit.txt
+uvx pip-audit --disable-pip --no-deps -r /tmp/betfolio-requirements-audit.txt
 ```

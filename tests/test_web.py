@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from starlette.testclient import TestClient
+from tests.helpers import CsrfTestClient as TestClient
 
 
 def test_today_empty_state(web_app):

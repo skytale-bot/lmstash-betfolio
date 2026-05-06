@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from starlette.testclient import TestClient
+from tests.helpers import CsrfTestClient as TestClient
 
 
 def test_public_profile_disabled_and_unknown_handles_hide_private_data(web_app):

@@ -8,6 +8,7 @@
     <p class="lede">Seeded defaults plus extracted launch, channel, offer, and pricing moves.</p>
   </div>
   <form class="new-bet" method="post" action="/playbooks">
+    {{ csrf_input|safe }}
     <label>Name <input name="name" placeholder="Free utility lead magnet"></label>
     <label>Summary <textarea name="summary"></textarea></label>
     <label>Steps <textarea name="steps" placeholder="One step per line"></textarea></label>
@@ -51,6 +52,7 @@
       {% endif %}
       {% if not playbook.is_default %}
         <form method="post" action="/playbooks/{{ playbook.slug }}/edit">
+          {{ csrf_input|safe }}
           <label>Name <input name="name" value="{{ playbook.name }}"></label>
           <label>Summary <textarea name="summary">{{ playbook.summary }}</textarea></label>
           <label>Steps <textarea name="steps">{{ playbook.steps|join('\n') }}</textarea></label>

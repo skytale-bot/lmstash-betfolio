@@ -99,6 +99,7 @@
         <div class="nudge-actions">
           {% if nudge.applyable %}
             <form method="post" action="/recommendations/apply">
+              {{ csrf_input|safe }}
               <input type="hidden" name="nudge_key" value="{{ nudge.key }}">
               <input type="hidden" name="return_to" value="/flywheel">
               <label>Notes <input name="notes" value="Try {{ nudge.source.playbook.name }} on {{ nudge.target.bet.name }}"></label>
@@ -106,6 +107,7 @@
             </form>
           {% endif %}
           <form method="post" action="/recommendations/dismiss">
+            {{ csrf_input|safe }}
             <input type="hidden" name="nudge_key" value="{{ nudge.key }}">
             <input type="hidden" name="return_to" value="/flywheel">
             <button type="submit">Dismiss</button>

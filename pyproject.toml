@@ -41,10 +41,23 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/betfolio/assets.py" = ["S608"]
+"src/betfolio/build_logs.py" = ["S608"]
+"src/betfolio/build_sessions.py" = ["S608"]
+"src/betfolio/db.py" = ["S608"]
+"src/betfolio/domain.py" = ["S608"]
+"src/betfolio/ledger.py" = ["S608"]
+"src/betfolio/money_clocks.py" = ["S608"]
+"src/betfolio/playbooks.py" = ["S608"]
+"src/betfolio/reporting.py" = ["S608"]
+"src/betfolio/taxonomy.py" = ["S608"]
+"tests/**/*.py" = ["S101"]
 
 [tool.mypy]
-python_version = "3.13"
-ignore_missing_imports = true
+python_version = "3.12"
+follow_imports = "normal"
 check_untyped_defs = true
 warn_unused_ignores = true
