@@ -15,6 +15,7 @@ class Settings:
     dev_mode: bool = False
     csrf_secret: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost", "testserver")
+    cors_origins: tuple[str, ...] = ()
     log_level: str = "INFO"
 
 
@@ -24,11 +25,12 @@ def load_settings() -> Settings:
     return Settings(
         database_path=database_path,
         host=host,
-        port=int(os.getenv("BETFOLIO_PORT", "8000")),
+        port=int(os.getenv("BETFOLIO_PORT", os.getenv("PORT", "8000"))),
         mcp_path=os.getenv("BETFOLIO_MCP_PATH", "/mcp"),
         dev_mode=_env_bool("BETFOLIO_DEV", default=False),
         csrf_secret=os.getenv("BETFOLIO_CSRF_SECRET") or secrets.token_urlsafe(32),
         allowed_hosts=_allowed_hosts(host, os.getenv("BETFOLIO_ALLOWED_HOSTS")),
+        cors_origins=_csv_tuple(os.getenv("BETFOLIO_CORS_ORIGINS")),
         log_level=os.getenv("BETFOLIO_LOG_LEVEL", "INFO").upper(),
     )
 
@@ -42,7 +44,13 @@ def _env_bool(name: str, *, default: bool) -> bool:
 
 def _allowed_hosts(host: str, value: str | None) -> tuple[str, ...]:
     if value:
-        hosts = tuple(item.strip() for item in value.split(",") if item.strip())
+        hosts = _csv_tuple(value)
         return hosts or ("127.0.0.1", "localhost", "testserver")
     defaults = {"127.0.0.1", "localhost", "testserver", host}
     return tuple(sorted(defaults))
+
+
+def _csv_tuple(value: str | None) -> tuple[str, ...]:
+    if not value:
+        return ()
+    return tuple(item.strip() for item in value.split(",") if item.strip())

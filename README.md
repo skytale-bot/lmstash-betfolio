@@ -19,6 +19,7 @@ Useful runtime settings:
 - `BETFOLIO_HOST` / `BETFOLIO_PORT`: bind address and port
 - `BETFOLIO_MCP_PATH`: MCP endpoint path, default `/mcp`
 - `BETFOLIO_ALLOWED_HOSTS`: comma-separated Host header allowlist
+- `BETFOLIO_CORS_ORIGINS`: comma-separated browser origins allowed to call MCP over HTTP
 - `BETFOLIO_CSRF_SECRET`: stable CSRF signing secret for long-running or tunneled servers
 - `BETFOLIO_LOG_LEVEL`: stdlib log level, default `INFO`
 
@@ -39,6 +40,109 @@ https://example-tunnel.ngrok.app/mcp
 Keep the web UI local unless the tunnel or reverse proxy adds access control.
 Betfolio protects browser form submissions with CSRF tokens and security headers,
 but it does not include user login or session auth yet.
+
+## Deployment
+
+Betfolio can run as one containerized Python process. The container contract is:
+
+- command: `betfolio`
+- internal port: `8080`
+- persistent data path: `/data`
+- SQLite path: `BETFOLIO_DB=/data/betfolio.sqlite3`
+- MCP endpoint: `BETFOLIO_MCP_PATH=/mcp`
+- non-dev runtime: `BETFOLIO_DEV=0`
+- bind address: `BETFOLIO_HOST=0.0.0.0`
+- trusted hosts: `BETFOLIO_ALLOWED_HOSTS=<public-host>`
+- optional MCP browser clients: `BETFOLIO_CORS_ORIGINS=<origin-list>`
+- stable CSRF secret: `BETFOLIO_CSRF_SECRET=<random-secret>`
+
+Local container smoke test:
+
+```bash
+docker build -t betfolio:local .
+docker run --rm -p 8080:8080 \
+  -e BETFOLIO_ALLOWED_HOSTS=127.0.0.1,localhost \
+  -e BETFOLIO_CSRF_SECRET=local-dev-secret \
+  -v betfolio-local-data:/data \
+  betfolio:local
+```
+
+Then verify:
+
+```bash
+curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8080/today >/dev/null
+```
+
+### Fly.io Test Environment
+
+`fly.toml` is configured as a single-Machine test deployment with one mounted
+SQLite volume at `/data`. The test target keeps one Machine running because MCP
+Streamable HTTP sessions live in process memory. Before deploying, choose an app
+name and region:
+
+```bash
+fly apps create <app-name>
+fly volumes create betfolio_data --app <app-name> --region <region> --size 1
+```
+
+Update `fly.toml` or deploy with `-a <app-name>`. Make sure both
+`BETFOLIO_ALLOWED_HOSTS` and the health check `Host` header match the public
+host, usually `<app-name>.fly.dev`.
+
+Set a stable CSRF secret:
+
+```bash
+fly secrets set --app <app-name> BETFOLIO_CSRF_SECRET="$(openssl rand -hex 32)"
+```
+
+Deploy:
+
+```bash
+fly deploy --app <app-name>
+```
+
+Verify:
+
+```bash
+fly checks list --app <app-name>
+fly logs --app <app-name>
+curl -fsS https://<app-name>.fly.dev/healthz
+curl -fsS https://<app-name>.fly.dev/today >/dev/null
+```
+
+Use `https://<app-name>.fly.dev/mcp` for ChatGPT connector testing.
+For MCP Inspector, keep `BETFOLIO_CORS_ORIGINS` limited to the local Inspector
+origins you use, for example `http://localhost:6274,http://127.0.0.1:6274`.
+If you enable Fly autostop later, reconnect Inspector after every Machine
+restart so it gets a fresh MCP session ID.
+
+Important boundaries:
+
+- This Fly target is for controlled testing. Betfolio does not include login or
+  session auth yet.
+- Keep real private data local unless the deployed app is protected by external
+  access control or a future auth capability.
+- Do not scale this Fly app above one Machine while SQLite uses a single local
+  Fly Volume. This is not a multi-writer or high-availability database setup.
+- For rollback, redeploy the previous image or commit. Preserve test data by
+  keeping or snapshotting the Fly Volume before destroying the app.
+- For cleanup, check both app and volume resources; deleting a Fly app does not
+  necessarily delete persistent data you may want to keep or remove separately.
+
+### Future Docker Compose Target
+
+Docker Compose should reuse the same image contract instead of introducing a
+second runtime path:
+
+- one web service built from `Dockerfile`
+- port mapping to container `8080`
+- a named volume mounted at `/data`
+- the same `BETFOLIO_*` environment variables
+- no horizontal scaling until persistence moves beyond single-writer SQLite
+
+This change intentionally does not add `docker-compose.yml`; it keeps the image
+and environment contract ready for that target.
 
 ## Pivot Workflow
 
@@ -178,6 +282,7 @@ uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy src tests
+docker build -t betfolio:local .
 uv export --extra dev --format requirements-txt --no-hashes --no-emit-project --locked --output-file /tmp/betfolio-requirements-audit.txt
 uvx pip-audit --disable-pip --no-deps -r /tmp/betfolio-requirements-audit.txt
 ```

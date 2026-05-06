@@ -4,6 +4,7 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
+from betfolio.app import create_app
 from betfolio.config import Settings, load_settings
 from betfolio.db import Database
 from betfolio.security import CSRF_COOKIE_NAME, CSRF_FORM_FIELD
@@ -58,20 +59,33 @@ def test_trusted_host_rejects_unexpected_host(web_app) -> None:
     assert response.status_code == 400
 
 
-def test_load_settings_defaults_to_non_dev_and_parses_security_env(
-    monkeypatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("BETFOLIO_DB", str(tmp_path / "betfolio.sqlite3"))
+def test_healthz_returns_minimal_status_without_csrf_cookie(web_app) -> None:
+    client = TestClient(web_app)
+
+    response = client.get("/healthz")
+
+    assert response.status_code == 200
+    assert response.text == "ok"
+    assert CSRF_COOKIE_NAME not in client.cookies
+
+
+def test_load_settings_defaults_to_non_dev_and_parses_security_env(monkeypatch) -> None:
+    monkeypatch.setenv("BETFOLIO_DB", "/data/betfolio.sqlite3")
     monkeypatch.setenv("BETFOLIO_HOST", "0.0.0.0")  # noqa: S104
-    monkeypatch.setenv("BETFOLIO_DEV", "yes")
+    monkeypatch.setenv("PORT", "8080")
     monkeypatch.setenv("BETFOLIO_ALLOWED_HOSTS", "betfolio.test,127.0.0.1")
+    monkeypatch.setenv("BETFOLIO_CORS_ORIGINS", "http://localhost:6274, http://127.0.0.1:6274")
     monkeypatch.setenv("BETFOLIO_CSRF_SECRET", "stable-test-secret")
     monkeypatch.setenv("BETFOLIO_LOG_LEVEL", "debug")
 
     settings = load_settings()
 
-    assert settings.dev_mode is True
+    assert settings.dev_mode is False
+    assert settings.database_path == Path("/data/betfolio.sqlite3")
+    assert settings.host == "0.0.0.0"  # noqa: S104
+    assert settings.port == 8080
     assert settings.allowed_hosts == ("betfolio.test", "127.0.0.1")
+    assert settings.cors_origins == ("http://localhost:6274", "http://127.0.0.1:6274")
     assert settings.csrf_secret == "stable-test-secret"  # noqa: S105
     assert settings.log_level == "DEBUG"
 
@@ -93,3 +107,48 @@ def test_sqlite_uses_wal_and_normal_synchronous(tmp_path: Path) -> None:
     assert synchronous is not None
     assert journal_mode[0] == "wal"
     assert synchronous[0] == 1
+
+
+def test_mcp_cors_preflight_allows_configured_inspector_origin(tmp_path: Path) -> None:
+    app = create_app(
+        Settings(
+            database_path=tmp_path / "betfolio.sqlite3",
+            cors_origins=("http://localhost:6274",),
+        )
+    )
+    client = TestClient(app)
+
+    response = client.options(
+        "/mcp",
+        headers={
+            "Origin": "http://localhost:6274",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,mcp-protocol-version",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:6274"
+    assert "POST" in response.headers["access-control-allow-methods"]
+    assert "content-type" in response.headers["access-control-allow-headers"].lower()
+
+
+def test_mcp_cors_preflight_rejects_unconfigured_origin(tmp_path: Path) -> None:
+    app = create_app(
+        Settings(
+            database_path=tmp_path / "betfolio.sqlite3",
+            cors_origins=("http://localhost:6274",),
+        )
+    )
+    client = TestClient(app)
+
+    response = client.options(
+        "/mcp",
+        headers={
+            "Origin": "https://evil.example",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers

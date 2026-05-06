@@ -8,9 +8,10 @@ from typing import Any
 from fastmcp import FastMCP
 from starlette.applications import Starlette
 from starlette.datastructures import FormData
+from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, RedirectResponse
+from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from starlette.templating import Jinja2Templates
 
 from betfolio.config import Settings, load_settings
@@ -249,6 +250,10 @@ def create_app(settings: Settings | None = None) -> Starlette:
     service = create_service(settings.database_path)
     mcp = create_mcp_server(service)
 
+    @mcp.custom_route("/healthz", methods=["GET"])
+    async def healthz(request: Request) -> PlainTextResponse:
+        return PlainTextResponse("ok")
+
     @mcp.custom_route("/", methods=["GET"])
     async def root(request: Request) -> RedirectResponse:
         return RedirectResponse("/today", status_code=303)
@@ -410,8 +415,16 @@ def create_app(settings: Settings | None = None) -> Starlette:
     app.add_middleware(
         CsrfMiddleware,
         secret=settings.csrf_secret,
-        exclude_path_prefixes=(settings.mcp_path.rstrip("/") or "/",),
+        exclude_path_prefixes=(settings.mcp_path.rstrip("/") or "/", "/healthz"),
     )
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(settings.cors_origins),
+            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+            allow_headers=["*"],
+            expose_headers=["mcp-session-id"],
+        )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
     app.state.betfolio_service = service
     app.state.fastmcp = mcp
