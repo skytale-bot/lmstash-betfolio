@@ -27,10 +27,16 @@ class RecommendationsMixin:
         include_dismissed: bool = False,
     ) -> list[dict[str, Any]]:
         active_filters = self._flywheel_filters(filters)
+        user_id = self._required_user_id()
         with self.db.connect() as conn:
             dismissed = self._dismissed_nudge_keys(conn) if not include_dismissed else set()
             latest_decisions = self._latest_decisions_by_bet(conn)
-            bets = [dict(row) for row in conn.execute("SELECT * FROM bets").fetchall()]
+            bets = [
+                dict(row)
+                for row in conn.execute(
+                    "SELECT * FROM bets WHERE user_id = ?", (user_id,)
+                ).fetchall()
+            ]
             targets = [
                 bet
                 for bet in bets
@@ -40,7 +46,12 @@ class RecommendationsMixin:
             playbooks = [
                 dict(row)
                 for row in conn.execute(
-                    "SELECT * FROM playbooks ORDER BY is_default DESC, name"
+                    """
+                    SELECT * FROM playbooks
+                    WHERE user_id = ? OR user_id IS NULL
+                    ORDER BY is_default DESC, name
+                    """,
+                    (user_id,),
                 ).fetchall()
             ]
             nudges: list[dict[str, Any]] = []
@@ -181,10 +192,12 @@ class RecommendationsMixin:
             FROM hypotheses
             JOIN bets ON bets.id = hypotheses.bet_id
             WHERE hypotheses.status = 'archived'
+              AND hypotheses.user_id = ?
+              AND bets.user_id = ?
               AND bets.slug != ?
             ORDER BY hypotheses.archived_at DESC, hypotheses.id DESC
             """,
-            (target["slug"],),
+            (self._required_user_id(), self._required_user_id(), target["slug"]),
         ).fetchall()
         nudges = []
         for row in rows:
@@ -327,8 +340,9 @@ class RecommendationsMixin:
                 SELECT kind, weight, source, value, occurred_at
                 FROM signals
                 WHERE id = ?
+                  AND user_id = ?
                 """,
-                (playbook_row["source_signal_id"],),
+                (playbook_row["source_signal_id"], self._required_user_id()),
             ).fetchone()
         elif playbook_row.get("source_hypothesis_id"):
             row = conn.execute(
@@ -336,13 +350,14 @@ class RecommendationsMixin:
                 SELECT kind, weight, source, value, occurred_at
                 FROM signals
                 WHERE hypothesis_id = ?
+                  AND user_id = ?
                 ORDER BY
                     CASE weight WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END DESC,
                     occurred_at DESC,
                     id DESC
                 LIMIT 1
                 """,
-                (playbook_row["source_hypothesis_id"],),
+                (playbook_row["source_hypothesis_id"], self._required_user_id()),
             ).fetchone()
         else:
             row = None
@@ -350,8 +365,12 @@ class RecommendationsMixin:
 
     def _playbook_application_count(self, conn: Any, playbook_id: int) -> int:
         row = conn.execute(
-            "SELECT COUNT(*) AS count FROM playbook_applications WHERE playbook_id = ?",
-            (playbook_id,),
+            """
+            SELECT COUNT(*) AS count
+            FROM playbook_applications
+            WHERE playbook_id = ? AND user_id = ?
+            """,
+            (playbook_id, self._required_user_id()),
         ).fetchone()
         return int(row["count"]) if row is not None else 0
 
@@ -366,10 +385,10 @@ class RecommendationsMixin:
             """
             SELECT 1
             FROM playbook_applications
-            WHERE bet_id = ? AND hypothesis_id = ? AND playbook_id = ?
+            WHERE bet_id = ? AND hypothesis_id = ? AND playbook_id = ? AND user_id = ?
             LIMIT 1
             """,
-            (bet_id, hypothesis_id, playbook_id),
+            (bet_id, hypothesis_id, playbook_id, self._required_user_id()),
         ).fetchone()
         return row is not None
 
@@ -378,9 +397,10 @@ class RecommendationsMixin:
             """
             SELECT nudge_key
             FROM dismissed_recommendation_nudges
-            WHERE expires_at IS NULL OR expires_at > ?
+            WHERE user_id = ?
+              AND (expires_at IS NULL OR expires_at > ?)
             """,
-            (now_iso(),),
+            (self._required_user_id(), now_iso()),
         ).fetchall()
         return {row["nudge_key"] for row in rows}
 
@@ -394,13 +414,13 @@ class RecommendationsMixin:
         conn.execute(
             """
             INSERT INTO dismissed_recommendation_nudges (
-                nudge_key, bet_slug, reason, dismissed_at
+                user_id, nudge_key, bet_slug, reason, dismissed_at
             )
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(nudge_key) DO UPDATE SET
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, nudge_key) DO UPDATE SET
                 bet_slug = excluded.bet_slug,
                 reason = excluded.reason,
                 dismissed_at = excluded.dismissed_at
             """,
-            (nudge_key, bet_slug, reason.strip(), now_iso()),
+            (self._required_user_id(), nudge_key, bet_slug, reason.strip(), now_iso()),
         )

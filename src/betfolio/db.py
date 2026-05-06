@@ -8,8 +8,78 @@ from typing import Any
 SCHEMA = """
 PRAGMA foreign_keys = ON;
 
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS password_credentials (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS web_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    revoked_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS oauth_clients (
+    client_id TEXT PRIMARY KEY,
+    client_name TEXT NOT NULL DEFAULT '',
+    redirect_uris TEXT NOT NULL DEFAULT '[]',
+    scope TEXT NOT NULL DEFAULT '',
+    token_endpoint_auth_method TEXT NOT NULL DEFAULT 'none',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS oauth_authorization_codes (
+    code_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    client_id TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
+    redirect_uri TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    resource TEXT NOT NULL,
+    code_challenge TEXT NOT NULL,
+    code_challenge_method TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    consumed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS oauth_token_grants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    client_id TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
+    access_jti TEXT NOT NULL UNIQUE,
+    refresh_token_hash TEXT NOT NULL UNIQUE,
+    scope TEXT NOT NULL,
+    resource TEXT NOT NULL,
+    access_expires_at TEXT NOT NULL,
+    refresh_expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    revoked_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS oauth_token_revocations (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    client_id TEXT,
+    revoked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS bets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     slug TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active',
@@ -30,6 +100,7 @@ CREATE TABLE IF NOT EXISTS bets (
 
 CREATE TABLE IF NOT EXISTS exposures (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
     hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
     channel TEXT NOT NULL,
@@ -42,6 +113,7 @@ CREATE TABLE IF NOT EXISTS exposures (
 
 CREATE TABLE IF NOT EXISTS signals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
     hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
     kind TEXT NOT NULL,
@@ -54,6 +126,7 @@ CREATE TABLE IF NOT EXISTS signals (
 
 CREATE TABLE IF NOT EXISTS decisions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
     decision_type TEXT NOT NULL,
     reason TEXT NOT NULL,
@@ -62,6 +135,7 @@ CREATE TABLE IF NOT EXISTS decisions (
 
 CREATE TABLE IF NOT EXISTS hypotheses (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
     version INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'active',
@@ -80,6 +154,7 @@ CREATE TABLE IF NOT EXISTS hypotheses (
 
 CREATE TABLE IF NOT EXISTS playbooks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     slug TEXT,
     name TEXT NOT NULL UNIQUE,
     summary TEXT NOT NULL DEFAULT '',
@@ -98,6 +173,7 @@ CREATE TABLE IF NOT EXISTS playbooks (
 
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     kind TEXT NOT NULL CHECK (kind IN ('audience', 'channel')),
     slug TEXT NOT NULL,
     name TEXT NOT NULL,
@@ -131,6 +207,7 @@ CREATE TABLE IF NOT EXISTS playbook_tags (
 
 CREATE TABLE IF NOT EXISTS playbook_applications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     playbook_id INTEGER NOT NULL REFERENCES playbooks(id) ON DELETE CASCADE,
     bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
     hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
@@ -139,15 +216,18 @@ CREATE TABLE IF NOT EXISTS playbook_applications (
 );
 
 CREATE TABLE IF NOT EXISTS dismissed_recommendation_nudges (
-    nudge_key TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    nudge_key TEXT NOT NULL,
     bet_slug TEXT NOT NULL DEFAULT '',
     reason TEXT NOT NULL DEFAULT '',
     dismissed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    expires_at TEXT
+    expires_at TEXT,
+    PRIMARY KEY (user_id, nudge_key)
 );
 
 CREATE TABLE IF NOT EXISTS portfolio_profiles (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     handle TEXT NOT NULL DEFAULT '',
     display_name TEXT NOT NULL DEFAULT '',
     bio TEXT NOT NULL DEFAULT '',
@@ -158,6 +238,7 @@ CREATE TABLE IF NOT EXISTS portfolio_profiles (
 
 CREATE TABLE IF NOT EXISTS build_log_entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
     hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
     source_type TEXT,
@@ -172,6 +253,7 @@ CREATE TABLE IF NOT EXISTS build_log_entries (
 
 CREATE TABLE IF NOT EXISTS build_sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
     hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
     minutes INTEGER NOT NULL,
@@ -183,6 +265,7 @@ CREATE TABLE IF NOT EXISTS build_sessions (
 
 CREATE TABLE IF NOT EXISTS assets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     slug TEXT NOT NULL UNIQUE,
     kind TEXT NOT NULL,
     name TEXT NOT NULL,
@@ -262,6 +345,7 @@ class Database:
 
     def bootstrap(self) -> None:
         with self.connect() as conn:
+            self._reject_pre_auth_database(conn)
             conn.executescript(SCHEMA)
             self._migrate_schema(conn)
             self._seed_playbooks(conn)
@@ -269,7 +353,37 @@ class Database:
             self._backfill_hypotheses(conn)
             self._backfill_ledger_hypotheses(conn)
 
+    def _reject_pre_auth_database(self, conn: sqlite3.Connection) -> None:
+        tables = {
+            row["name"]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        if "users" in tables or not tables:
+            return
+        raise RuntimeError(
+            "Existing pre-auth Betfolio SQLite data is incompatible with user ownership. "
+            "Deploy with a fresh SQLite database or migrate the data before starting."
+        )
+
     def _migrate_schema(self, conn: sqlite3.Connection) -> None:
+        for table in (
+            "tags",
+            "bets",
+            "exposures",
+            "signals",
+            "decisions",
+            "hypotheses",
+            "playbooks",
+            "playbook_applications",
+            "dismissed_recommendation_nudges",
+            "portfolio_profiles",
+            "build_log_entries",
+            "build_sessions",
+            "assets",
+        ):
+            self._add_column_if_missing(conn, table, "user_id", "INTEGER")
         self._add_column_if_missing(conn, "exposures", "hypothesis_id", "INTEGER")
         self._add_column_if_missing(conn, "signals", "hypothesis_id", "INTEGER")
         self._add_column_if_missing(conn, "playbooks", "slug", "TEXT")
@@ -306,6 +420,7 @@ class Database:
             """
             CREATE TABLE IF NOT EXISTS playbook_applications (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 playbook_id INTEGER NOT NULL REFERENCES playbooks(id) ON DELETE CASCADE,
                 bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
                 hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
@@ -317,18 +432,21 @@ class Database:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS dismissed_recommendation_nudges (
-                nudge_key TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                nudge_key TEXT NOT NULL,
                 bet_slug TEXT NOT NULL DEFAULT '',
                 reason TEXT NOT NULL DEFAULT '',
                 dismissed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                expires_at TEXT
+                expires_at TEXT,
+                PRIMARY KEY (user_id, nudge_key)
             )
             """
         )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS portfolio_profiles (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
                 handle TEXT NOT NULL DEFAULT '',
                 display_name TEXT NOT NULL DEFAULT '',
                 bio TEXT NOT NULL DEFAULT '',
@@ -342,6 +460,7 @@ class Database:
             """
             CREATE TABLE IF NOT EXISTS build_log_entries (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
                 hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
                 source_type TEXT,
@@ -365,6 +484,7 @@ class Database:
             """
             CREATE TABLE IF NOT EXISTS build_sessions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
                 hypothesis_id INTEGER REFERENCES hypotheses(id) ON DELETE SET NULL,
                 minutes INTEGER NOT NULL,
@@ -385,6 +505,7 @@ class Database:
             """
             CREATE TABLE IF NOT EXISTS assets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 slug TEXT NOT NULL UNIQUE,
                 kind TEXT NOT NULL,
                 name TEXT NOT NULL,
@@ -432,11 +553,35 @@ class Database:
         self._backfill_playbook_slugs(conn)
         conn.execute("UPDATE playbooks SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL")
         conn.execute("UPDATE playbooks SET updated_at = CURRENT_TIMESTAMP WHERE updated_at IS NULL")
+        self._create_ownership_indexes(conn)
+
+    def _create_ownership_indexes(self, conn: sqlite3.Connection) -> None:
+        for table in (
+            "tags",
+            "bets",
+            "exposures",
+            "signals",
+            "decisions",
+            "hypotheses",
+            "playbooks",
+            "playbook_applications",
+            "dismissed_recommendation_nudges",
+            "portfolio_profiles",
+            "build_log_entries",
+            "build_sessions",
+            "assets",
+        ):
+            conn.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_user_id ON {table}(user_id)")
         conn.execute(
             """
-            INSERT OR IGNORE INTO portfolio_profiles
-                (id, handle, display_name, bio, links, public_enabled)
-            VALUES (1, '', '', '', '[]', 0)
+            CREATE INDEX IF NOT EXISTS idx_oauth_codes_user_client
+            ON oauth_authorization_codes(user_id, client_id, expires_at)
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_oauth_grants_user_client
+            ON oauth_token_grants(user_id, client_id, revoked_at)
             """
         )
 
@@ -518,10 +663,11 @@ class Database:
         conn.execute(
             """
             INSERT INTO hypotheses (
-                bet_id, version, status, audience, pain, price_hypothesis,
+                user_id, bet_id, version, status, audience, pain, price_hypothesis,
                 primary_channel, next_marketing_action, next_build_action, created_at
             )
             SELECT
+                bets.user_id,
                 bets.id,
                 1,
                 'active',
@@ -552,6 +698,17 @@ class Database:
                     LIMIT 1
                 )
                 WHERE hypothesis_id IS NULL
+                """
+            )
+            conn.execute(
+                f"""
+                UPDATE {table}
+                SET user_id = (
+                    SELECT bets.user_id
+                    FROM bets
+                    WHERE bets.id = {table}.bet_id
+                )
+                WHERE user_id IS NULL
                 """
             )
 

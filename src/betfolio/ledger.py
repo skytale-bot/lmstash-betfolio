@@ -29,8 +29,8 @@ class LedgerMixin:
             raise ValidationError("Stage gate requirements missing.", gate.missing)
         with self.db.connect() as conn:
             conn.execute(
-                "UPDATE bets SET stage = ?, updated_at = ? WHERE slug = ?",
-                (stage, now_iso(), slug),
+                "UPDATE bets SET stage = ?, updated_at = ? WHERE slug = ? AND user_id = ?",
+                (stage, now_iso(), slug, self._required_user_id()),
             )
         return self.get_bet(slug)
 
@@ -55,12 +55,13 @@ class LedgerMixin:
             cursor = conn.execute(
                 """
                 INSERT INTO exposures (
-                    bet_id, hypothesis_id, channel, audience, reference, notes, count,
+                    user_id, bet_id, hypothesis_id, channel, audience, reference, notes, count,
                     occurred_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    self._required_user_id(),
                     bet["id"],
                     hypothesis["id"],
                     channel.strip(),
@@ -111,11 +112,12 @@ class LedgerMixin:
             cursor = conn.execute(
                 """
                 INSERT INTO signals (
-                    bet_id, hypothesis_id, kind, weight, source, notes, value, occurred_at
+                    user_id, bet_id, hypothesis_id, kind, weight, source, notes, value, occurred_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    self._required_user_id(),
                     bet["id"],
                     hypothesis["id"],
                     kind_value,
@@ -147,10 +149,10 @@ class LedgerMixin:
         with self.db.connect() as conn:
             conn.execute(
                 """
-                INSERT INTO decisions (bet_id, decision_type, reason, decided_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO decisions (user_id, bet_id, decision_type, reason, decided_at)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (bet["id"], decision_type, reason.strip(), now_iso()),
+                (self._required_user_id(), bet["id"], decision_type, reason.strip(), now_iso()),
             )
             conn.execute(
                 "UPDATE bets SET status = ?, stage = 'decision', updated_at = ? WHERE id = ?",
@@ -166,8 +168,8 @@ class LedgerMixin:
     ) -> list[dict[str, Any]]:
         bet = self.get_bet(slug)
         hypothesis = self.get_active_hypothesis(slug) if active_only else None
-        where = "bet_id = ?"
-        params: list[Any] = [bet["id"]]
+        where = "bet_id = ? AND user_id = ?"
+        params: list[Any] = [bet["id"], self._required_user_id()]
         if hypothesis is not None:
             where += " AND hypothesis_id = ?"
             params.append(hypothesis["id"])
@@ -195,8 +197,8 @@ class LedgerMixin:
     ) -> list[dict[str, Any]]:
         bet = self.get_bet(slug)
         hypothesis = self.get_active_hypothesis(slug) if active_only else None
-        where = "bet_id = ?"
-        params: list[Any] = [bet["id"]]
+        where = "bet_id = ? AND user_id = ?"
+        params: list[Any] = [bet["id"], self._required_user_id()]
         if hypothesis is not None:
             where += " AND hypothesis_id = ?"
             params.append(hypothesis["id"])
@@ -221,10 +223,10 @@ class LedgerMixin:
             rows = conn.execute(
                 """
                 SELECT * FROM decisions
-                WHERE bet_id = ?
+                WHERE bet_id = ? AND user_id = ?
                 ORDER BY decided_at DESC, id DESC
                 LIMIT ?
                 """,
-                (bet["id"], limit),
+                (bet["id"], self._required_user_id(), limit),
             ).fetchall()
         return [dict(row) for row in rows]

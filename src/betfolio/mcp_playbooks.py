@@ -6,6 +6,7 @@ from typing import Any
 from fastmcp import FastMCP
 
 from betfolio.domain import BetfolioService
+from betfolio.mcp_auth import MCP_WRITE_META
 
 ToolResult = Callable[[Callable[[], Any], str], dict[str, Any]]
 
@@ -15,7 +16,7 @@ def register_playbook_tools(
     service: BetfolioService,
     tool_result: ToolResult,
 ) -> None:
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def extract_win(
         slug: str,
         name: str,
@@ -43,7 +44,7 @@ def register_playbook_tools(
             "Win extracted.",
         )
 
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def apply_playbook(slug: str, playbook_slug: str, notes: str) -> dict[str, Any]:
         """Record playbook application notes for a bet."""
         return tool_result(

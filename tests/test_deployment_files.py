@@ -24,11 +24,12 @@ def test_fly_config_uses_single_service_volume_and_health_check() -> None:
     assert config["http_service"]["min_machines_running"] == 1
     assert config["http_service"]["checks"][0]["path"] == "/healthz"
     assert config["http_service"]["checks"][0]["headers"]["Host"] == "betfolio-test.fly.dev"
-    assert config["mounts"]["source"] == "betfolio_data"
+    assert config["mounts"]["source"] == "betfolio_auth_data"
     assert config["mounts"]["destination"] == "/data"
     assert config["env"]["BETFOLIO_DB"] == "/data/betfolio.sqlite3"
     assert config["env"]["BETFOLIO_DEV"] == "0"
     assert config["env"]["BETFOLIO_MCP_PATH"] == "/mcp"
+    assert config["env"]["BETFOLIO_PUBLIC_BASE_URL"] == "https://betfolio-test.fly.dev"
     assert config["env"]["BETFOLIO_CORS_ORIGINS"] == ("http://localhost:6274,http://127.0.0.1:6274")
 
 

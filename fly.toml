@@ -10,6 +10,7 @@ primary_region = "iad"
   BETFOLIO_HOST = "0.0.0.0"
   BETFOLIO_MCP_PATH = "/mcp"
   BETFOLIO_PORT = "8080"
+  BETFOLIO_PUBLIC_BASE_URL = "https://betfolio-test.fly.dev"
   BETFOLIO_LOG_LEVEL = "INFO"
   BETFOLIO_ALLOWED_HOSTS = "betfolio-test.fly.dev"
   BETFOLIO_CORS_ORIGINS = "http://localhost:6274,http://127.0.0.1:6274"
@@ -31,7 +32,7 @@ primary_region = "iad"
     headers = { Host = "betfolio-test.fly.dev" }
 
 [mounts]
-  source = "betfolio_data"
+  source = "betfolio_auth_data"
   destination = "/data"
   processes = ["app"]
 

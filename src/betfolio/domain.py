@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from betfolio.assets import AssetMixin
+from betfolio.auth import current_user_id
 from betfolio.build_logs import BuildLogMixin
 from betfolio.build_sessions import BuildSessionMixin
 from betfolio.db import Database, row_to_dict
@@ -31,8 +32,22 @@ class BetfolioService(
     PublicProfileMixin,
     ReportingMixin,
 ):
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, user_id: int | None = None) -> None:
         self.db = db
+        self.user_id = user_id
+
+    def with_user(self, user_id: int | None) -> BetfolioService:
+        return type(self)(self.db, user_id)
+
+    def _required_user_id(self) -> int:
+        user_id = current_user_id() or self.user_id
+        if user_id is None:
+            with self.db.connect() as conn:
+                rows = conn.execute("SELECT id FROM users LIMIT 2").fetchall()
+            if len(rows) == 1:
+                return int(rows[0]["id"])
+            raise ValidationError("Authentication is required.", ["user"])
+        return user_id
 
     def create_bet(self, name: str, slug: str | None = None, **fields: Any) -> dict[str, Any]:
         name = name.strip()
@@ -41,18 +56,20 @@ class BetfolioService(
         slug_value = slugify(slug or name)
         values = self._bet_field_values(fields)
         tag_inputs = self._tag_inputs_from_fields(fields)
+        user_id = self._required_user_id()
         with self.db.connect() as conn:
             try:
                 cursor = conn.execute(
                     """
                     INSERT INTO bets (
-                        slug, name, audience, pain, price_hypothesis, primary_channel,
+                        user_id, slug, name, audience, pain, price_hypothesis, primary_channel,
                         next_marketing_action, next_build_action, build_budget,
                         build_spent, visibility, updated_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
+                        user_id,
                         slug_value,
                         name,
                         values["audience"],
@@ -102,8 +119,12 @@ class BetfolioService(
                 values = [self._normalize_field(key, value) for key, value in updates.items()]
                 values.extend([now_iso(), slug])
                 cursor = conn.execute(
-                    f"UPDATE bets SET {assignments}, updated_at = ? WHERE slug = ?",
-                    values,
+                    f"""
+                    UPDATE bets
+                    SET {assignments}, updated_at = ?
+                    WHERE slug = ? AND user_id = ?
+                    """,
+                    [*values, self._required_user_id()],
                 )
                 if cursor.rowcount == 0:
                     raise NotFoundError(f"Bet not found: {slug}")
@@ -124,8 +145,12 @@ class BetfolioService(
         return self.get_bet(slug)
 
     def get_bet(self, slug: str) -> dict[str, Any]:
+        user_id = self._required_user_id()
         with self.db.connect() as conn:
-            row = conn.execute("SELECT * FROM bets WHERE slug = ?", (slug,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM bets WHERE slug = ? AND user_id = ?",
+                (slug, user_id),
+            ).fetchone()
         bet = row_to_dict(row)
         if bet is None:
             raise NotFoundError(f"Bet not found: {slug}")
@@ -169,11 +194,11 @@ class BetfolioService(
         return conn.execute(
             """
             SELECT * FROM hypotheses
-            WHERE bet_id = ? AND status = 'active'
+            WHERE bet_id = ? AND user_id = ? AND status = 'active'
             ORDER BY version DESC
             LIMIT 1
             """,
-            (bet_id,),
+            (bet_id, self._required_user_id()),
         ).fetchone()
 
     def _create_hypothesis(
@@ -186,12 +211,13 @@ class BetfolioService(
         cursor = conn.execute(
             """
             INSERT INTO hypotheses (
-                bet_id, version, status, audience, pain, price_hypothesis,
+                user_id, bet_id, version, status, audience, pain, price_hypothesis,
                 primary_channel, next_marketing_action, next_build_action
             )
-            VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)
             """,
             (
+                self._required_user_id(),
                 bet_id,
                 version,
                 values.get("audience", ""),
@@ -223,12 +249,15 @@ class BetfolioService(
                 SELECT hypotheses.id
                 FROM hypotheses
                 JOIN bets ON bets.id = hypotheses.bet_id
-                WHERE bets.slug = ? AND hypotheses.status = 'active'
+                WHERE bets.slug = ?
+                  AND bets.user_id = ?
+                  AND hypotheses.user_id = ?
+                  AND hypotheses.status = 'active'
                 ORDER BY hypotheses.version DESC
                 LIMIT 1
             )
             """,
-            values,
+            [*values, self._required_user_id(), self._required_user_id()],
         )
 
     def _sync_bet_snapshot(self, conn: Any, bet_id: int, values: dict[str, Any]) -> None:
@@ -243,6 +272,7 @@ class BetfolioService(
                 next_build_action = ?,
                 updated_at = ?
             WHERE id = ?
+              AND user_id = ?
             """,
             (
                 values.get("audience", ""),
@@ -253,5 +283,6 @@ class BetfolioService(
                 values.get("next_build_action", ""),
                 now_iso(),
                 bet_id,
+                self._required_user_id(),
             ),
         )

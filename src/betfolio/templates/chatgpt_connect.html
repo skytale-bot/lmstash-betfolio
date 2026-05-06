@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">ChatGPT</p>
+  <h1>Connect {{ user.display_name }}</h1>
+  <p>These parameters match Betfolio OAuth discovery for this deployment.</p>
+</section>
+<section class="grid two">
+  <article class="panel">
+    <h2>OAuth parameters</h2>
+    <p class="muted">Account</p>
+    <code>{{ user.email }}</code>
+    <p class="muted">MCP server URL</p>
+    <code>{{ settings.mcp_url }}</code>
+    <p class="muted">Protected resource</p>
+    <code>{{ settings.resource_identifier }}</code>
+    <p class="muted">Issuer</p>
+    <code>{{ settings.issuer_url }}</code>
+    <p class="muted">Scopes</p>
+    <code>{{ scopes }}</code>
+  </article>
+</section>
+{% endblock %}

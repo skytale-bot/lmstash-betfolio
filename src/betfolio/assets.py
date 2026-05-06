@@ -46,12 +46,13 @@ class AssetMixin:
             cursor = conn.execute(
                 """
                 INSERT INTO assets (
-                    slug, kind, name, summary, content, reference_url, status,
+                    user_id, slug, kind, name, summary, content, reference_url, status,
                     created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    self._required_user_id(),
                     self._unique_asset_slug(conn, values["name"]),
                     values["kind"],
                     values["name"],
@@ -140,7 +141,7 @@ class AssetMixin:
                 UPDATE assets
                 SET kind = ?, name = ?, summary = ?, content = ?, reference_url = ?,
                     status = ?, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND user_id = ?
                 """,
                 (
                     values["kind"],
@@ -151,6 +152,7 @@ class AssetMixin:
                     values["status"],
                     now_iso(),
                     row["id"],
+                    self._required_user_id(),
                 ),
             )
             self._replace_asset_tag_inputs(
@@ -168,8 +170,12 @@ class AssetMixin:
             if row is None:
                 raise NotFoundError(f"Asset not found: {asset_slug}")
             conn.execute(
-                "UPDATE assets SET status = 'archived', updated_at = ? WHERE id = ?",
-                (now_iso(), row["id"]),
+                """
+                UPDATE assets
+                SET status = 'archived', updated_at = ?
+                WHERE id = ? AND user_id = ?
+                """,
+                (now_iso(), row["id"], self._required_user_id()),
             )
             return self._asset_by_id(conn, int(row["id"]), include_content=True)
 
@@ -195,7 +201,8 @@ class AssetMixin:
         active_filters = self._asset_filters(filters)
         with self.db.connect() as conn:
             params: list[Any] = []
-            clauses = []
+            clauses = ["assets.user_id = ?"]
+            params.append(self._required_user_id())
             if active_filters.get("status"):
                 clauses.append("assets.status = ?")
                 params.append(active_filters["status"])
@@ -273,10 +280,11 @@ class AssetMixin:
                 JOIN asset_links ON asset_links.asset_id = assets.id
                 WHERE asset_links.target_type = 'bet'
                   AND asset_links.target_id = ?
+                  AND assets.user_id = ?
                 ORDER BY assets.updated_at DESC, assets.id DESC
                 LIMIT ?
                 """,
-                (bet["id"], limit),
+                (bet["id"], self._required_user_id(), limit),
             ).fetchall()
             return [self._public_asset(conn, dict(row), include_content=False) for row in rows]
 
@@ -345,8 +353,8 @@ class AssetMixin:
         if source_bet_slug.strip():
             bet = row_to_dict(
                 conn.execute(
-                    "SELECT id FROM bets WHERE slug = ?",
-                    (source_bet_slug.strip(),),
+                    "SELECT id FROM bets WHERE slug = ? AND user_id = ?",
+                    (source_bet_slug.strip(), self._required_user_id()),
                 ).fetchone()
             )
             if bet is None:
@@ -399,7 +407,14 @@ class AssetMixin:
             "decision": "decisions",
             "build-log": "build_log_entries",
         }[target_type]
-        if conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (target_id,)).fetchone() is None:
+        user_clause = "" if target_type == "playbook" else " AND user_id = ?"
+        params: tuple[Any, ...] = (target_id,)
+        if target_type != "playbook":
+            params = (target_id, self._required_user_id())
+        if (
+            conn.execute(f"SELECT 1 FROM {table} WHERE id = ?{user_clause}", params).fetchone()
+            is None
+        ):
             raise ValidationError("Asset source was not found.", ["source_links"])
 
     def _replace_asset_links(
@@ -437,12 +452,17 @@ class AssetMixin:
 
     def _asset_row(self, conn: Any, asset_slug: str) -> Any:
         return conn.execute(
-            "SELECT * FROM assets WHERE slug = ? OR name = ?",
-            (asset_slug, asset_slug),
+            "SELECT * FROM assets WHERE (slug = ? OR name = ?) AND user_id = ?",
+            (asset_slug, asset_slug, self._required_user_id()),
         ).fetchone()
 
     def _asset_by_id(self, conn: Any, asset_id: int, include_content: bool) -> dict[str, Any]:
-        row = row_to_dict(conn.execute("SELECT * FROM assets WHERE id = ?", (asset_id,)).fetchone())
+        row = row_to_dict(
+            conn.execute(
+                "SELECT * FROM assets WHERE id = ? AND user_id = ?",
+                (asset_id, self._required_user_id()),
+            ).fetchone()
+        )
         if row is None:
             raise BetfolioError("Failed to load asset.")
         return self._public_asset(conn, row, include_content)
@@ -508,8 +528,8 @@ class AssetMixin:
         if target_type == "bet":
             return row_to_dict(
                 conn.execute(
-                    "SELECT slug, name, stage, status FROM bets WHERE id = ?",
-                    (target_id,),
+                    "SELECT slug, name, stage, status FROM bets WHERE id = ? AND user_id = ?",
+                    (target_id, self._required_user_id()),
                 ).fetchone()
             )
         if target_type == "hypothesis":
@@ -518,37 +538,49 @@ class AssetMixin:
                     """
                     SELECT version, status, audience, primary_channel
                     FROM hypotheses
-                    WHERE id = ?
+                    WHERE id = ? AND user_id = ?
                     """,
-                    (target_id,),
+                    (target_id, self._required_user_id()),
                 ).fetchone()
             )
         if target_type == "playbook":
             return row_to_dict(
                 conn.execute(
-                    "SELECT slug, name, summary, is_default FROM playbooks WHERE id = ?",
-                    (target_id,),
+                    """
+                    SELECT slug, name, summary, is_default
+                    FROM playbooks
+                    WHERE id = ? AND (user_id = ? OR user_id IS NULL)
+                    """,
+                    (target_id, self._required_user_id()),
                 ).fetchone()
             )
         if target_type == "exposure":
             return row_to_dict(
                 conn.execute(
-                    "SELECT channel, audience, count, occurred_at FROM exposures WHERE id = ?",
-                    (target_id,),
+                    """
+                    SELECT channel, audience, count, occurred_at
+                    FROM exposures
+                    WHERE id = ? AND user_id = ?
+                    """,
+                    (target_id, self._required_user_id()),
                 ).fetchone()
             )
         if target_type == "signal":
             return row_to_dict(
                 conn.execute(
-                    "SELECT kind, weight, value, occurred_at FROM signals WHERE id = ?",
-                    (target_id,),
+                    """
+                    SELECT kind, weight, value, occurred_at
+                    FROM signals
+                    WHERE id = ? AND user_id = ?
+                    """,
+                    (target_id, self._required_user_id()),
                 ).fetchone()
             )
         if target_type == "decision":
             return row_to_dict(
                 conn.execute(
-                    "SELECT decision_type, decided_at FROM decisions WHERE id = ?",
-                    (target_id,),
+                    "SELECT decision_type, decided_at FROM decisions WHERE id = ? AND user_id = ?",
+                    (target_id, self._required_user_id()),
                 ).fetchone()
             )
         return row_to_dict(
@@ -556,14 +588,18 @@ class AssetMixin:
                 """
                 SELECT title, status, source_type, published_at
                 FROM build_log_entries
-                WHERE id = ?
+                WHERE id = ? AND user_id = ?
                 """,
-                (target_id,),
+                (target_id, self._required_user_id()),
             ).fetchone()
         )
 
     def _asset_playbook_row(self, conn: Any, playbook_slug: str) -> Any:
         return conn.execute(
-            "SELECT id, slug, name FROM playbooks WHERE slug = ? OR name = ?",
-            (playbook_slug, playbook_slug),
+            """
+            SELECT id, slug, name
+            FROM playbooks
+            WHERE (slug = ? OR name = ?) AND (user_id = ? OR user_id IS NULL)
+            """,
+            (playbook_slug, playbook_slug, self._required_user_id()),
         ).fetchone()

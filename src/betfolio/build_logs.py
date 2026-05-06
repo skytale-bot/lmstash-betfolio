@@ -37,12 +37,13 @@ class BuildLogMixin:
             cursor = conn.execute(
                 """
                 INSERT INTO build_log_entries (
-                    bet_id, hypothesis_id, source_type, source_id, title, body,
+                    user_id, bet_id, hypothesis_id, source_type, source_id, title, body,
                     status, created_at, updated_at, published_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    self._required_user_id(),
                     bet["id"],
                     hypothesis["id"],
                     source_type_value,
@@ -110,9 +111,16 @@ class BuildLogMixin:
                 """
                 UPDATE build_log_entries
                 SET title = ?, body = ?, updated_at = ?
-                WHERE id = ? AND bet_id = ?
+                WHERE id = ? AND bet_id = ? AND user_id = ?
                 """,
-                (title_value, body_value, now_iso(), self._entry_id(entry_id), bet["id"]),
+                (
+                    title_value,
+                    body_value,
+                    now_iso(),
+                    self._entry_id(entry_id),
+                    bet["id"],
+                    self._required_user_id(),
+                ),
             )
             if cursor.rowcount == 0:
                 raise NotFoundError("Build-log entry not found.")
@@ -130,9 +138,9 @@ class BuildLogMixin:
             row = conn.execute(
                 """
                 SELECT * FROM build_log_entries
-                WHERE id = ? AND bet_id = ?
+                WHERE id = ? AND bet_id = ? AND user_id = ?
                 """,
-                (self._entry_id(entry_id), bet["id"]),
+                (self._entry_id(entry_id), bet["id"], self._required_user_id()),
             ).fetchone()
         entry = row_to_dict(row)
         if entry is None:
@@ -145,11 +153,11 @@ class BuildLogMixin:
             rows = conn.execute(
                 """
                 SELECT * FROM build_log_entries
-                WHERE bet_id = ?
+                WHERE bet_id = ? AND user_id = ?
                 ORDER BY updated_at DESC, created_at DESC, id DESC
                 LIMIT ?
                 """,
-                (bet["id"], limit),
+                (bet["id"], self._required_user_id(), limit),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -193,9 +201,16 @@ class BuildLogMixin:
                 """
                 UPDATE build_log_entries
                 SET status = ?, updated_at = ?, published_at = ?
-                WHERE id = ? AND bet_id = ?
+                WHERE id = ? AND bet_id = ? AND user_id = ?
                 """,
-                (status_value, now_iso(), published_at, self._entry_id(entry_id), bet["id"]),
+                (
+                    status_value,
+                    now_iso(),
+                    published_at,
+                    self._entry_id(entry_id),
+                    bet["id"],
+                    self._required_user_id(),
+                ),
             )
             if cursor.rowcount == 0:
                 raise NotFoundError("Build-log entry not found.")
@@ -256,7 +271,10 @@ class BuildLogMixin:
             "signal": "signals",
             "decision": "decisions",
         }[source_type]
-        row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (source_id,)).fetchone()
+        row = conn.execute(
+            f"SELECT * FROM {table} WHERE id = ? AND user_id = ?",
+            (source_id, self._required_user_id()),
+        ).fetchone()
         source = row_to_dict(row)
         if source is None or source["bet_id"] != bet_id:
             raise ValidationError("Build-log source does not belong to this bet.", ["source_id"])

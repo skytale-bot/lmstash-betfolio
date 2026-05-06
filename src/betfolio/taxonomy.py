@@ -29,6 +29,9 @@ class TaxonomyMixin:
     def _active_hypothesis_row(self, conn: Any, bet_id: int) -> Any:
         raise NotImplementedError
 
+    def _required_user_id(self) -> int:
+        raise NotImplementedError
+
     def create_tag(self, kind: str, name: str) -> dict[str, Any]:
         with self.db.connect() as conn:
             tag_id = self._upsert_tag(conn, kind, name)
@@ -115,13 +118,17 @@ class TaxonomyMixin:
         slug = _slugify(name)
         conn.execute(
             """
-            INSERT OR IGNORE INTO tags (kind, slug, name)
-            VALUES (?, ?, ?)
+            INSERT OR IGNORE INTO tags (user_id, kind, slug, name)
+            VALUES (?, ?, ?, ?)
             """,
-            (kind_value, slug, name),
+            (None, kind_value, slug, name),
         )
         row = conn.execute(
-            "SELECT id FROM tags WHERE kind = ? AND slug = ?",
+            """
+            SELECT id FROM tags
+            WHERE kind = ? AND slug = ? AND user_id IS NULL
+            LIMIT 1
+            """,
             (kind_value, slug),
         ).fetchone()
         if row is None:
@@ -129,10 +136,10 @@ class TaxonomyMixin:
         return int(row["id"])
 
     def _list_tags(self, conn: Any, kind: str | None = None) -> list[dict[str, Any]]:
-        params: list[Any] = []
-        where = ""
+        params: list[Any] = [self._required_user_id()]
+        where = "WHERE (user_id = ? OR user_id IS NULL)"
         if kind is not None:
-            where = "WHERE kind = ?"
+            where += " AND kind = ?"
             params.append(self._validate_tag_kind(kind))
         rows = conn.execute(
             f"""
@@ -159,7 +166,7 @@ class TaxonomyMixin:
         subject_id: int,
         kind: str | None = None,
     ) -> list[dict[str, Any]]:
-        params: list[Any] = [subject_id]
+        params: list[Any] = [subject_id, self._required_user_id()]
         kind_filter = ""
         if kind is not None:
             kind_filter = "AND tags.kind = ?"
@@ -170,6 +177,7 @@ class TaxonomyMixin:
             FROM tags
             JOIN {join_table} ON {join_table}.tag_id = tags.id
             WHERE {join_table}.{subject_column} = ?
+              AND (tags.user_id = ? OR tags.user_id IS NULL)
             {kind_filter}
             ORDER BY tags.kind, tags.name
             """,

@@ -16,7 +16,11 @@
         <a class="{% if active == 'assets' %}active{% endif %}" href="/assets">Assets</a>
         <a class="{% if active == 'flywheel' %}active{% endif %}" href="/flywheel">Flywheel</a>
         <a class="{% if active == 'profile' %}active{% endif %}" href="/profile">Profile</a>
+        <a class="{% if active == 'account' %}active{% endif %}" href="/account">Account</a>
       </nav>
+      {% if request.state.user %}
+        <form class="inline-form" method="post" action="/logout">{{ csrf_input|safe }}<button>Logout</button></form>
+      {% endif %}
     </header>
     <main>
       {% block content %}{% endblock %}

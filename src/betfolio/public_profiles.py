@@ -5,6 +5,7 @@ import json
 import re
 from typing import TYPE_CHECKING, Any
 
+from betfolio.auth import user_context
 from betfolio.db import row_to_dict
 from betfolio.domain_types import STAGES, is_public_visibility, now_iso, public_safe_visibility
 from betfolio.errors import NotFoundError, ValidationError
@@ -22,12 +23,17 @@ class PublicProfileMixin:
         db: DatabaseType
 
     def public_profile_settings(self) -> dict[str, Any]:
+        user_id = self._required_user_id()
         with self.db.connect() as conn:
-            row = conn.execute("SELECT * FROM portfolio_profiles WHERE id = 1").fetchone()
+            row = conn.execute(
+                "SELECT * FROM portfolio_profiles WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
         profile = row_to_dict(row)
         if profile is None:
             profile = {
-                "id": 1,
+                "id": None,
+                "user_id": user_id,
                 "handle": "",
                 "display_name": "",
                 "bio": "",
@@ -47,14 +53,15 @@ class PublicProfileMixin:
     ) -> dict[str, Any]:
         handle_value = self._normalize_profile_handle(handle)
         link_items = self._profile_links(links)
+        user_id = self._required_user_id()
         with self.db.connect() as conn:
             conn.execute(
                 """
                 INSERT INTO portfolio_profiles (
-                    id, handle, display_name, bio, links, public_enabled, updated_at
+                    user_id, handle, display_name, bio, links, public_enabled, updated_at
                 )
-                VALUES (1, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
                     handle = excluded.handle,
                     display_name = excluded.display_name,
                     bio = excluded.bio,
@@ -63,6 +70,7 @@ class PublicProfileMixin:
                     updated_at = excluded.updated_at
                 """,
                 (
+                    user_id,
                     handle_value,
                     display_name.strip(),
                     bio.strip(),
@@ -74,16 +82,26 @@ class PublicProfileMixin:
         return self.public_profile_settings()
 
     def public_profile(self, handle: str) -> dict[str, Any]:
-        profile = self.public_profile_settings()
-        if not profile["public_enabled"] or handle != profile["handle"]:
-            raise NotFoundError("Public profile not found.")
         sections: dict[str, list[dict[str, Any]]] = {"live": [], "building": [], "parked": []}
         with self.db.connect() as conn:
+            profile_row = conn.execute(
+                """
+                SELECT * FROM portfolio_profiles
+                WHERE handle = ? AND public_enabled = 1
+                """,
+                (handle,),
+            ).fetchone()
+            if profile_row is None:
+                raise NotFoundError("Public profile not found.")
+            profile = self._public_profile_settings(dict(profile_row))
+            owner_user_id = int(profile_row["user_id"])
             rows = conn.execute(
                 """
                 SELECT * FROM bets
+                WHERE user_id = ?
                 ORDER BY updated_at DESC, created_at DESC, id DESC
-                """
+                """,
+                (owner_user_id,),
             ).fetchall()
             for row in rows:
                 bet = dict(row)
@@ -92,10 +110,21 @@ class PublicProfileMixin:
                 section = self._public_bet_section(bet)
                 if section is None:
                     continue
-                active = row_to_dict(self._active_hypothesis_row(conn, bet["id"]))
+                active = row_to_dict(
+                    conn.execute(
+                        """
+                        SELECT * FROM hypotheses
+                        WHERE bet_id = ? AND user_id = ? AND status = 'active'
+                        ORDER BY version DESC
+                        LIMIT 1
+                        """,
+                        (bet["id"], owner_user_id),
+                    ).fetchone()
+                )
                 if active is None:
                     continue
-                hypothesis = self._decorate_hypothesis(conn, active)
+                with user_context(owner_user_id):
+                    hypothesis = self._decorate_hypothesis(conn, active)
                 decision = self._latest_public_decision(conn, bet["id"])
                 build_log_entries = []
                 if public_safe_visibility(bet.get("visibility")) in {"build-log", "public"}:

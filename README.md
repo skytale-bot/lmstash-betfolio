@@ -17,19 +17,27 @@ Useful runtime settings:
 
 - `BETFOLIO_DB`: SQLite path, default `.betfolio/betfolio.sqlite3`
 - `BETFOLIO_HOST` / `BETFOLIO_PORT`: bind address and port
+- `BETFOLIO_PUBLIC_BASE_URL`: externally reachable base URL used for OAuth metadata
 - `BETFOLIO_MCP_PATH`: MCP endpoint path, default `/mcp`
 - `BETFOLIO_ALLOWED_HOSTS`: comma-separated Host header allowlist
 - `BETFOLIO_CORS_ORIGINS`: comma-separated browser origins allowed to call MCP over HTTP
 - `BETFOLIO_CSRF_SECRET`: stable CSRF signing secret for long-running or tunneled servers
+- `BETFOLIO_SESSION_SECRET`: stable browser session signing secret
+- `BETFOLIO_TOKEN_SECRET`: stable OAuth access-token signing secret
+- `BETFOLIO_OAUTH_SCOPES`: comma-separated scopes, default `betfolio.read,betfolio.write`
 - `BETFOLIO_LOG_LEVEL`: stdlib log level, default `INFO`
 
 ## ChatGPT MCP Setup
 
-ChatGPT needs a public HTTPS URL for the MCP endpoint during connector setup.
+ChatGPT needs a registered Betfolio web account and a public HTTPS URL for the
+MCP endpoint during connector setup.
 
 1. Start Betfolio locally.
-2. Expose the local server with a tunnel such as ngrok or Cloudflare Tunnel.
-3. In ChatGPT developer mode, create a connector with the public URL ending in `/mcp`.
+2. Register or log in through the Betfolio web UI.
+3. Expose the local server with a tunnel such as ngrok or Cloudflare Tunnel.
+4. Set `BETFOLIO_PUBLIC_BASE_URL` to the tunnel/deployment origin.
+5. Open `/chatgpt/connect` and copy the MCP URL, issuer, resource, and scopes.
+6. In ChatGPT developer mode, create a connector with the public URL ending in `/mcp`.
 
 Example connector URL:
 
@@ -37,13 +45,38 @@ Example connector URL:
 https://example-tunnel.ngrok.app/mcp
 ```
 
-Keep the web UI local unless the tunnel or reverse proxy adds access control.
-Betfolio protects browser form submissions with CSRF tokens and security headers,
-but it does not include user login or session auth yet.
+ChatGPT discovers Betfolio OAuth metadata from:
+
+- `/.well-known/oauth-protected-resource`
+- `/.well-known/oauth-authorization-server`
+- `/oauth/register`, `/oauth/authorize`, `/oauth/token`, and `/oauth/revoke`
+
+MCP requests to `/mcp` require OAuth bearer tokens. Anonymous private web routes
+redirect to login; public profile routes under `/u/{handle}` stay anonymous.
+
+### Local OAuth/MCP Inspector Runbook
+
+1. Run Betfolio with stable local secrets:
+
+   ```bash
+   BETFOLIO_CSRF_SECRET=local-csrf \
+   BETFOLIO_SESSION_SECRET=local-session \
+   BETFOLIO_TOKEN_SECRET=local-token \
+   uv run betfolio
+   ```
+
+2. Register in the web UI and create a bet.
+3. Start MCP Inspector against the public/tunneled `/mcp` URL.
+4. Complete the OAuth authorization-code + PKCE flow in the browser.
+5. Verify `betfolio://today` and `create_bet` use only the linked account.
+6. Revoke the refresh token through `/oauth/revoke` or reconnect with a new flow.
 
 ## Deployment
 
 Betfolio can run as one containerized Python process. The container contract is:
+
+Runbook: [docs/DEPLOYMENT_RUNBOOK.md](docs/DEPLOYMENT_RUNBOOK.md).
+Post-release checks: [docs/POST_RELEASE_TESTING.md](docs/POST_RELEASE_TESTING.md).
 
 - command: `betfolio`
 - internal port: `8080`
@@ -55,6 +88,10 @@ Betfolio can run as one containerized Python process. The container contract is:
 - trusted hosts: `BETFOLIO_ALLOWED_HOSTS=<public-host>`
 - optional MCP browser clients: `BETFOLIO_CORS_ORIGINS=<origin-list>`
 - stable CSRF secret: `BETFOLIO_CSRF_SECRET=<random-secret>`
+- stable session secret: `BETFOLIO_SESSION_SECRET=<random-secret>`
+- stable OAuth token secret: `BETFOLIO_TOKEN_SECRET=<random-secret>`
+- public HTTPS origin: `BETFOLIO_PUBLIC_BASE_URL=https://<host>`
+- clean auth rollout: deploy with a fresh SQLite volume or migrate data before startup
 
 Local container smoke test:
 
@@ -88,13 +125,21 @@ fly volumes create betfolio_data --app <app-name> --region <region> --size 1
 
 Update `fly.toml` or deploy with `-a <app-name>`. Make sure both
 `BETFOLIO_ALLOWED_HOSTS` and the health check `Host` header match the public
-host, usually `<app-name>.fly.dev`.
+host, usually `<app-name>.fly.dev`. Set `BETFOLIO_PUBLIC_BASE_URL` to the HTTPS
+origin, for example `https://<app-name>.fly.dev`.
 
-Set a stable CSRF secret:
+Set stable CSRF, session, and OAuth token secrets:
 
 ```bash
-fly secrets set --app <app-name> BETFOLIO_CSRF_SECRET="$(openssl rand -hex 32)"
+fly secrets set --app <app-name> \
+  BETFOLIO_CSRF_SECRET="$(openssl rand -hex 32)" \
+  BETFOLIO_SESSION_SECRET="$(openssl rand -hex 32)" \
+  BETFOLIO_TOKEN_SECRET="$(openssl rand -hex 32)"
 ```
+
+If this deployment already has pre-auth SQLite data, use a fresh volume for the
+auth rollout or migrate the data before startup. The app refuses incompatible
+pre-auth databases instead of mutating them at boot.
 
 Deploy:
 
@@ -108,10 +153,11 @@ Verify:
 fly checks list --app <app-name>
 fly logs --app <app-name>
 curl -fsS https://<app-name>.fly.dev/healthz
-curl -fsS https://<app-name>.fly.dev/today >/dev/null
+curl -fsS -I https://<app-name>.fly.dev/today
 ```
 
-Use `https://<app-name>.fly.dev/mcp` for ChatGPT connector testing.
+Use `https://<app-name>.fly.dev/mcp` for ChatGPT connector testing after
+registering through the web UI and opening `/chatgpt/connect`.
 For MCP Inspector, keep `BETFOLIO_CORS_ORIGINS` limited to the local Inspector
 origins you use, for example `http://localhost:6274,http://127.0.0.1:6274`.
 If you enable Fly autostop later, reconnect Inspector after every Machine
@@ -119,10 +165,12 @@ restart so it gets a fresh MCP session ID.
 
 Important boundaries:
 
-- This Fly target is for controlled testing. Betfolio does not include login or
-  session auth yet.
-- Keep real private data local unless the deployed app is protected by external
-  access control or a future auth capability.
+- This Fly target is for controlled testing. Betfolio now has first-party web
+  sessions and OAuth bearer-token MCP auth, but the OAuth server is intentionally
+  minimal and first-party.
+- Keep secrets stable across restarts. Rotating `BETFOLIO_TOKEN_SECRET` revokes
+  outstanding access tokens; rotating `BETFOLIO_SESSION_SECRET` may require web
+  users to log in again.
 - Do not scale this Fly app above one Machine while SQLite uses a single local
   Fly Volume. This is not a multi-writer or high-availability database setup.
 - For rollback, redeploy the previous image or commit. Preserve test data by

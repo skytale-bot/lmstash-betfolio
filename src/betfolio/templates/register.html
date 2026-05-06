@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">Account</p>
+  <h1>Create Betfolio account</h1>
+  <p>Register before linking ChatGPT, so MCP tools resolve to your own portfolio.</p>
+</section>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form class="panel auth-panel" method="post" action="/register">
+  {{ csrf_input|safe }}
+  <label>Email <input name="email" type="email" value="{{ form.email if form else '' }}" required></label>
+  <label>Display name <input name="display_name" value="{{ form.display_name if form else '' }}" required></label>
+  <label>Password <input name="password" type="password" minlength="10" required></label>
+  <button type="submit">Register</button>
+  <p class="muted">Already registered? <a href="/login">Login</a>.</p>
+</form>
+{% endblock %}

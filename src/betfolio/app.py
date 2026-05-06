@@ -14,15 +14,19 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from starlette.templating import Jinja2Templates
 
+from betfolio.auth import AuthService
+from betfolio.auth_middleware import BetfolioAuthMiddleware
 from betfolio.config import Settings, load_settings
 from betfolio.db import Database
 from betfolio.domain import BetfolioError, BetfolioService, NotFoundError, ValidationError
 from betfolio.mcp_assets import register_asset_tools
+from betfolio.mcp_auth import MCP_READ_META, MCP_WRITE_META
 from betfolio.mcp_build_sessions import register_build_session_tools
 from betfolio.mcp_playbooks import register_playbook_tools
 from betfolio.mcp_recommendations import register_recommendation_tools
 from betfolio.security import CsrfMiddleware, SecurityHeadersMiddleware, csrf_context
 from betfolio.web_assets import register_asset_routes
+from betfolio.web_auth import register_auth_routes
 from betfolio.web_build_logs import register_build_log_routes
 from betfolio.web_build_sessions import register_build_session_routes
 from betfolio.web_flywheel import register_flywheel_routes
@@ -43,47 +47,47 @@ def create_service(database_path: Path | str) -> BetfolioService:
 def create_mcp_server(service: BetfolioService) -> FastMCP:
     mcp = FastMCP("Betfolio")
 
-    @mcp.resource("betfolio://today")
+    @mcp.resource("betfolio://today", meta=MCP_READ_META)
     def today_resource() -> str:
         """Read Betfolio's prioritized action queue."""
         return json.dumps({"items": service.today()}, default=str)
 
-    @mcp.resource("betfolio://bets")
+    @mcp.resource("betfolio://bets", meta=MCP_READ_META)
     def bets_resource() -> str:
         """Read all portfolio bets."""
         return json.dumps({"bets": service.list_bets()}, default=str)
 
-    @mcp.resource("betfolio://bets/{slug}")
+    @mcp.resource("betfolio://bets/{slug}", meta=MCP_READ_META)
     def bet_resource(slug: str) -> str:
         """Read one bet with current evidence and gate status."""
         return json.dumps(service.bet_context(slug), default=str)
 
-    @mcp.resource("betfolio://playbooks")
+    @mcp.resource("betfolio://playbooks", meta=MCP_READ_META)
     def playbooks_resource() -> str:
         """Read seeded and user-created distribution playbooks."""
         return json.dumps({"playbooks": service.list_playbooks()}, default=str)
 
-    @mcp.resource("betfolio://assets")
+    @mcp.resource("betfolio://assets", meta=MCP_READ_META)
     def assets_resource() -> str:
         """Read reusable portfolio assets."""
         return json.dumps(service.asset_library(), default=str)
 
-    @mcp.resource("betfolio://assets/{slug}")
+    @mcp.resource("betfolio://assets/{slug}", meta=MCP_READ_META)
     def asset_resource(slug: str) -> str:
         """Read one reusable portfolio asset."""
         return json.dumps(service.get_asset(slug), default=str)
 
-    @mcp.resource("betfolio://tags")
+    @mcp.resource("betfolio://tags", meta=MCP_READ_META)
     def tags_resource() -> str:
         """Read reusable audience and channel taxonomy tags."""
         return json.dumps({"tags": service.taxonomy()}, default=str)
 
-    @mcp.resource("betfolio://flywheel")
+    @mcp.resource("betfolio://flywheel", meta=MCP_READ_META)
     def flywheel_resource() -> str:
         """Read reusable portfolio learning across bets."""
         return json.dumps(service.flywheel(), default=str)
 
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def create_bet(name: str, slug: str | None = None) -> dict[str, Any]:
         """Create a new portfolio bet."""
         return _tool_result(
@@ -91,7 +95,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Bet created.",
         )
 
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def update_bet(slug: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Update evidence fields for a bet."""
         return _tool_result(
@@ -99,12 +103,12 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Bet updated.",
         )
 
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def advance_stage(slug: str, stage: str) -> dict[str, Any]:
         """Advance a bet stage if gate requirements pass."""
         return _tool_result(lambda: service.advance_stage(slug, stage), "Stage advanced.")
 
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def log_exposure(
         slug: str,
         channel: str,
@@ -130,7 +134,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Exposure logged.",
         )
 
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def record_signal(
         slug: str,
         kind: str,
@@ -156,12 +160,12 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Signal recorded.",
         )
 
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def create_tag(kind: str, name: str) -> dict[str, Any]:
         """Create or reuse one audience or channel taxonomy tag."""
         return _tool_result(lambda: service.create_tag(kind, name), "Tag ready.")
 
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def set_hypothesis_tags(
         slug: str,
         audience_tags: list[str] | None = None,
@@ -177,7 +181,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Hypothesis tags updated.",
         )
 
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def pivot_bet(
         slug: str,
         pivot_reason: str,
@@ -202,7 +206,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Bet pivoted.",
         )
 
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def decide_bet(slug: str, decision_type: str, reason: str) -> dict[str, Any]:
         """Record a portfolio decision for a bet."""
         return _tool_result(
@@ -248,6 +252,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
 def create_app(settings: Settings | None = None) -> Starlette:
     settings = settings or load_settings()
     service = create_service(settings.database_path)
+    auth = AuthService(service.db, settings)
     mcp = create_mcp_server(service)
 
     @mcp.custom_route("/healthz", methods=["GET"])
@@ -257,6 +262,8 @@ def create_app(settings: Settings | None = None) -> Starlette:
     @mcp.custom_route("/", methods=["GET"])
     async def root(request: Request) -> RedirectResponse:
         return RedirectResponse("/today", status_code=303)
+
+    register_auth_routes(mcp, auth, settings, templates)
 
     @mcp.custom_route("/today", methods=["GET"])
     async def today(request: Request) -> HTMLResponse:
@@ -412,10 +419,17 @@ def create_app(settings: Settings | None = None) -> Starlette:
 
     app = mcp.http_app(path=settings.mcp_path)
     app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(BetfolioAuthMiddleware, auth=auth, settings=settings)
     app.add_middleware(
         CsrfMiddleware,
         secret=settings.csrf_secret,
-        exclude_path_prefixes=(settings.mcp_path.rstrip("/") or "/", "/healthz"),
+        exclude_path_prefixes=(
+            settings.mcp_path.rstrip("/") or "/",
+            "/healthz",
+            "/oauth/token",
+            "/oauth/register",
+            "/oauth/revoke",
+        ),
     )
     if settings.cors_origins:
         app.add_middleware(
@@ -427,6 +441,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
     app.state.betfolio_service = service
+    app.state.betfolio_auth = auth
     app.state.fastmcp = mcp
     return app
 

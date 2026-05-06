@@ -6,6 +6,7 @@ from typing import Any
 from fastmcp import FastMCP
 
 from betfolio.domain import BetfolioService
+from betfolio.mcp_auth import MCP_WRITE_META
 
 ToolResult = Callable[[Callable[[], Any], str], dict[str, Any]]
 
@@ -15,7 +16,7 @@ def register_build_session_tools(
     service: BetfolioService,
     tool_result: ToolResult,
 ) -> None:
-    @mcp.tool
+    @mcp.tool(meta=MCP_WRITE_META)
     def log_build_session(
         slug: str,
         minutes: int,

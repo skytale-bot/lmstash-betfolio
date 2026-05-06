@@ -34,11 +34,11 @@ class HypothesisMixin:
             rows = conn.execute(
                 """
                 SELECT * FROM hypotheses
-                WHERE bet_id = ?
+                WHERE bet_id = ? AND user_id = ?
                 ORDER BY version DESC
                 LIMIT ?
                 """,
-                (bet["id"], limit),
+                (bet["id"], self._required_user_id(), limit),
             ).fetchall()
             return [self._decorate_hypothesis(conn, dict(row)) for row in rows]
 
@@ -76,9 +76,9 @@ class HypothesisMixin:
                 """
                 UPDATE hypotheses
                 SET status = 'archived', pivot_reason = ?, outcome = ?, archived_at = ?
-                WHERE id = ?
+                WHERE id = ? AND user_id = ?
                 """,
-                (reason, outcome.strip(), now_iso(), active["id"]),
+                (reason, outcome.strip(), now_iso(), active["id"], self._required_user_id()),
             )
             new_hypothesis_id = self._create_hypothesis(
                 conn,

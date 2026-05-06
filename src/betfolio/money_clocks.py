@@ -48,11 +48,6 @@ class MoneySignalClockMixin:
         hypothesis_id: int,
     ) -> dict[str, Any] | None:
         placeholders = ", ".join("?" for _ in MONEY_SIGNAL_KINDS)
-        params: list[Any] = [
-            bet_id,
-            hypothesis_id,
-            *sorted(MONEY_SIGNAL_KINDS),
-        ]
         with self.db.connect() as conn:
             row = conn.execute(
                 f"""
@@ -60,11 +55,12 @@ class MoneySignalClockMixin:
                 FROM signals
                 WHERE bet_id = ?
                   AND hypothesis_id = ?
+                  AND user_id = ?
                   AND kind IN ({placeholders})
                 ORDER BY occurred_at DESC, id DESC
                 LIMIT 1
                 """,
-                params,
+                [bet_id, hypothesis_id, self._required_user_id(), *sorted(MONEY_SIGNAL_KINDS)],
             ).fetchone()
         return row_to_dict(row)
 

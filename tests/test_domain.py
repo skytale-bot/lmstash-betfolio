@@ -41,22 +41,42 @@ def test_create_bet_creates_initial_hypothesis(service):
     assert hypotheses[0]["audience"] == "builders"
 
 
-def test_bootstrap_backfills_existing_bet_hypothesis(tmp_path):
+def test_bootstrap_rejects_pre_auth_database(tmp_path):
     db = Database(tmp_path / "betfolio.sqlite3")
-    db.bootstrap()
     with db.connect() as conn:
+        conn.execute(
+            """
+            CREATE TABLE bets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                slug TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL,
+                audience TEXT NOT NULL DEFAULT '',
+                pain TEXT NOT NULL DEFAULT '',
+                price_hypothesis TEXT NOT NULL DEFAULT '',
+                primary_channel TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        conn.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+        conn.execute(
+            """
+            CREATE TABLE signal_tags (
+                signal_id INTEGER NOT NULL,
+                tag_id INTEGER NOT NULL REFERENCES tags(id)
+            )
+            """
+        )
         conn.execute(
             """
             INSERT INTO bets (slug, name, audience, pain, price_hypothesis, primary_channel)
             VALUES ('legacy-bet', 'Legacy Bet', 'founders', 'manual tracking', '$9', 'seo')
             """
         )
+        conn.execute("INSERT INTO tags (id, name) VALUES (1, 'legacy')")
+        conn.execute("INSERT INTO signal_tags (signal_id, tag_id) VALUES (1, 1)")
 
-    service = create_service(db.path)
-    hypothesis = service.get_active_hypothesis("legacy-bet")
-
-    assert hypothesis["version"] == 1
-    assert hypothesis["audience"] == "founders"
+    with pytest.raises(RuntimeError, match="fresh SQLite database"):
+        create_service(db.path)
 
 
 def test_stage_gate_blocks_build_without_market_evidence(service):
@@ -547,14 +567,8 @@ def test_playbook_migration_preserves_legacy_defaults(tmp_path):
             """
         )
 
-    service = create_service(db.path)
-    playbooks = service.list_playbooks()
-
-    assert any(playbook["slug"] == "legacy-default" for playbook in playbooks)
-    assert any(playbook["name"] == "Cold DM Validation" for playbook in playbooks)
-    assert (
-        len([playbook for playbook in playbooks if playbook["name"] == "Cold DM Validation"]) == 1
-    )
+    with pytest.raises(RuntimeError, match="fresh SQLite database"):
+        create_service(db.path)
 
 
 def test_recommendation_dismissal_migration_fresh_and_existing(tmp_path):

@@ -22,8 +22,16 @@ class ReportingMixin:
         db: DatabaseType
 
     def list_bets(self) -> list[dict[str, Any]]:
+        user_id = self._required_user_id()
         with self.db.connect() as conn:
-            rows = conn.execute("SELECT * FROM bets ORDER BY created_at DESC, id DESC").fetchall()
+            rows = conn.execute(
+                """
+                SELECT * FROM bets
+                WHERE user_id = ?
+                ORDER BY created_at DESC, id DESC
+                """,
+                (user_id,),
+            ).fetchall()
             bets = []
             for row in rows:
                 bet = dict(row)
@@ -157,20 +165,36 @@ class ReportingMixin:
 
     def flywheel(self, filters: dict[str, Any] | None = None) -> dict[str, Any]:
         active_filters = self._flywheel_filters(filters)
+        user_id = self._required_user_id()
         with self.db.connect() as conn:
-            bets = [dict(row) for row in conn.execute("SELECT * FROM bets").fetchall()]
+            bets = [
+                dict(row)
+                for row in conn.execute(
+                    "SELECT * FROM bets WHERE user_id = ?", (user_id,)
+                ).fetchall()
+            ]
             bet_by_id = {bet["id"]: bet for bet in bets}
             latest_decisions = self._latest_decisions_by_bet(conn)
             hypotheses = [
                 self._decorate_hypothesis(conn, dict(row))
                 for row in conn.execute(
-                    "SELECT * FROM hypotheses ORDER BY archived_at DESC, created_at DESC, id DESC"
+                    """
+                    SELECT * FROM hypotheses
+                    WHERE user_id = ?
+                    ORDER BY archived_at DESC, created_at DESC, id DESC
+                    """,
+                    (user_id,),
                 ).fetchall()
             ]
             playbook_rows = [
                 dict(row)
                 for row in conn.execute(
-                    "SELECT * FROM playbooks ORDER BY is_default DESC, name"
+                    """
+                    SELECT * FROM playbooks
+                    WHERE user_id = ? OR user_id IS NULL
+                    ORDER BY is_default DESC, name
+                    """,
+                    (user_id,),
                 ).fetchall()
             ]
             application_counts = self._playbook_application_counts(conn)
@@ -252,8 +276,8 @@ class ReportingMixin:
     def _has_exposure(self, hypothesis_id: int) -> bool:
         with self.db.connect() as conn:
             row = conn.execute(
-                "SELECT 1 FROM exposures WHERE hypothesis_id = ? LIMIT 1",
-                (hypothesis_id,),
+                "SELECT 1 FROM exposures WHERE hypothesis_id = ? AND user_id = ? LIMIT 1",
+                (hypothesis_id, self._required_user_id()),
             ).fetchone()
         return row is not None
 
@@ -289,9 +313,12 @@ class ReportingMixin:
             JOIN (
                 SELECT bet_id, MAX(id) AS id
                 FROM decisions
+                WHERE user_id = ?
                 GROUP BY bet_id
             ) latest ON latest.id = decisions.id
-            """
+            WHERE decisions.user_id = ?
+            """,
+            (self._required_user_id(), self._required_user_id()),
         ).fetchall()
         return {row["bet_id"]: dict(row) for row in rows}
 
@@ -300,8 +327,10 @@ class ReportingMixin:
             """
             SELECT playbook_id, COUNT(*) AS count
             FROM playbook_applications
+            WHERE user_id = ?
             GROUP BY playbook_id
-            """
+            """,
+            (self._required_user_id(),),
         ).fetchall()
         return {row["playbook_id"]: row["count"] for row in rows}
 
@@ -316,8 +345,10 @@ class ReportingMixin:
             """
             SELECT signals.*
             FROM signals
+            WHERE user_id = ?
             ORDER BY occurred_at DESC, id DESC
-            """
+            """,
+            (self._required_user_id(),),
         ).fetchall()
         signals = []
         for row in rows:
@@ -330,8 +361,8 @@ class ReportingMixin:
             bet = bet_by_id.get(signal["bet_id"])
             hypothesis = row_to_dict(
                 conn.execute(
-                    "SELECT * FROM hypotheses WHERE id = ?",
-                    (signal["hypothesis_id"],),
+                    "SELECT * FROM hypotheses WHERE id = ? AND user_id = ?",
+                    (signal["hypothesis_id"], self._required_user_id()),
                 ).fetchone()
             )
             if bet is None or hypothesis is None:
@@ -391,9 +422,11 @@ class ReportingMixin:
             """
             SELECT *
             FROM playbook_applications
+            WHERE user_id = ?
             ORDER BY applied_at DESC, id DESC
             LIMIT 50
-            """
+            """,
+            (self._required_user_id(),),
         ).fetchall()
         latest_decisions = self._latest_decisions_by_bet(conn)
         applications = []
@@ -402,8 +435,8 @@ class ReportingMixin:
             bet = bet_by_id.get(application["bet_id"])
             hypothesis = row_to_dict(
                 conn.execute(
-                    "SELECT * FROM hypotheses WHERE id = ?",
-                    (application["hypothesis_id"],),
+                    "SELECT * FROM hypotheses WHERE id = ? AND user_id = ?",
+                    (application["hypothesis_id"], self._required_user_id()),
                 ).fetchone()
             )
             if bet is None or hypothesis is None:
@@ -436,10 +469,11 @@ class ReportingMixin:
             """
             SELECT *
             FROM assets
-            WHERE status = 'active'
+            WHERE status = 'active' AND user_id = ?
             ORDER BY updated_at DESC, created_at DESC, id DESC
             LIMIT 50
-            """
+            """,
+            (self._required_user_id(),),
         ).fetchall()
         assets = []
         for row in rows:
@@ -498,8 +532,8 @@ class ReportingMixin:
             if table is None:
                 continue
             source = conn.execute(
-                f"SELECT bet_id FROM {table} WHERE id = ?",
-                (row["target_id"],),
+                f"SELECT bet_id FROM {table} WHERE id = ? AND user_id = ?",
+                (row["target_id"], self._required_user_id()),
             ).fetchone()
             if source is not None:
                 return bet_by_id.get(source["bet_id"])

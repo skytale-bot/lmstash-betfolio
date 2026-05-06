@@ -40,13 +40,14 @@ class PlaybookMixin:
                 cursor = conn.execute(
                     """
                     INSERT INTO playbooks (
-                        slug, name, summary, steps, is_default, source_bet_id,
+                        user_id, slug, name, summary, steps, is_default, source_bet_id,
                         source_hypothesis_id, source_exposure_id, source_signal_id,
                         source_rationale, updated_at
                     )
-                    VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
                     """,
                     (
+                        self._required_user_id(),
                         self._unique_playbook_slug(conn, name_value),
                         name_value,
                         summary.strip(),
@@ -97,9 +98,16 @@ class PlaybookMixin:
                 """
                 UPDATE playbooks
                 SET name = ?, summary = ?, steps = ?, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND user_id = ?
                 """,
-                (name.strip(), summary.strip(), json.dumps(step_values), now_iso(), row["id"]),
+                (
+                    name.strip(),
+                    summary.strip(),
+                    json.dumps(step_values),
+                    now_iso(),
+                    row["id"],
+                    self._required_user_id(),
+                ),
             )
             self._replace_playbook_tag_inputs(
                 conn,
@@ -173,10 +181,18 @@ class PlaybookMixin:
                 raise NotFoundError(f"Playbook not found: {playbook_slug}")
             cursor = conn.execute(
                 """
-                INSERT INTO playbook_applications (playbook_id, bet_id, hypothesis_id, notes)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO playbook_applications (
+                    user_id, playbook_id, bet_id, hypothesis_id, notes
+                )
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (playbook_row["id"], bet["id"], hypothesis["id"], note_value),
+                (
+                    self._required_user_id(),
+                    playbook_row["id"],
+                    bet["id"],
+                    hypothesis["id"],
+                    note_value,
+                ),
             )
             application_id = cursor.lastrowid
             if application_id is None:
@@ -189,8 +205,10 @@ class PlaybookMixin:
             rows = conn.execute(
                 """
                 SELECT * FROM playbooks
+                WHERE user_id = ? OR user_id IS NULL
                 ORDER BY is_default DESC, name
-                """
+                """,
+                (self._required_user_id(),),
             ).fetchall()
             return [self._public_playbook(conn, dict(row)) for row in rows]
 
@@ -200,10 +218,10 @@ class PlaybookMixin:
             rows = conn.execute(
                 """
                 SELECT * FROM playbook_applications
-                WHERE bet_id = ?
+                WHERE bet_id = ? AND user_id = ?
                 ORDER BY applied_at DESC, id DESC
                 """,
-                (bet["id"],),
+                (bet["id"], self._required_user_id()),
             ).fetchall()
             return [self._public_playbook_application(conn, dict(row)) for row in rows]
 
@@ -233,8 +251,8 @@ class PlaybookMixin:
             raise ValidationError("Source evidence must be a numeric id.", [field]) from exc
         with self.db.connect() as conn:
             row = conn.execute(
-                f"SELECT id FROM {table} WHERE id = ? AND bet_id = ?",
-                (evidence_id, bet_id),
+                f"SELECT id FROM {table} WHERE id = ? AND bet_id = ? AND user_id = ?",
+                (evidence_id, bet_id, self._required_user_id()),
             ).fetchone()
         if row is None:
             raise ValidationError("Source evidence was not found.", [field])
@@ -242,13 +260,20 @@ class PlaybookMixin:
 
     def _playbook_row(self, conn: Any, playbook_slug: str) -> Any:
         return conn.execute(
-            "SELECT * FROM playbooks WHERE slug = ? OR name = ?",
-            (playbook_slug, playbook_slug),
+            """
+            SELECT * FROM playbooks
+            WHERE (slug = ? OR name = ?)
+              AND (user_id = ? OR user_id IS NULL)
+            """,
+            (playbook_slug, playbook_slug, self._required_user_id()),
         ).fetchone()
 
     def _playbook_by_id(self, conn: Any, playbook_id: int) -> dict[str, Any]:
         row = row_to_dict(
-            conn.execute("SELECT * FROM playbooks WHERE id = ?", (playbook_id,)).fetchone()
+            conn.execute(
+                "SELECT * FROM playbooks WHERE id = ? AND (user_id = ? OR user_id IS NULL)",
+                (playbook_id, self._required_user_id()),
+            ).fetchone()
         )
         if row is None:
             raise BetfolioError("Failed to load playbook.")
@@ -257,8 +282,8 @@ class PlaybookMixin:
     def _playbook_application_by_id(self, conn: Any, application_id: int) -> dict[str, Any]:
         row = row_to_dict(
             conn.execute(
-                "SELECT * FROM playbook_applications WHERE id = ?",
-                (application_id,),
+                "SELECT * FROM playbook_applications WHERE id = ? AND user_id = ?",
+                (application_id, self._required_user_id()),
             ).fetchone()
         )
         if row is None:
@@ -314,8 +339,8 @@ class PlaybookMixin:
         if playbook.get("source_bet_id"):
             bet = row_to_dict(
                 conn.execute(
-                    "SELECT slug, name, stage, status FROM bets WHERE id = ?",
-                    (playbook["source_bet_id"],),
+                    "SELECT slug, name, stage, status FROM bets WHERE id = ? AND user_id = ?",
+                    (playbook["source_bet_id"], self._required_user_id()),
                 ).fetchone()
             )
             if bet is not None:
@@ -326,9 +351,9 @@ class PlaybookMixin:
                     """
                     SELECT version, status, audience, primary_channel, price_hypothesis
                     FROM hypotheses
-                    WHERE id = ?
+                    WHERE id = ? AND user_id = ?
                     """,
-                    (playbook["source_hypothesis_id"],),
+                    (playbook["source_hypothesis_id"], self._required_user_id()),
                 ).fetchone()
             )
             if hypothesis is not None:
@@ -339,9 +364,9 @@ class PlaybookMixin:
                     """
                     SELECT channel, audience, reference, count, occurred_at
                     FROM exposures
-                    WHERE id = ?
+                    WHERE id = ? AND user_id = ?
                     """,
-                    (playbook["source_exposure_id"],),
+                    (playbook["source_exposure_id"], self._required_user_id()),
                 ).fetchone()
             )
             if exposure is not None:
@@ -349,8 +374,12 @@ class PlaybookMixin:
         if playbook.get("source_signal_id"):
             signal = row_to_dict(
                 conn.execute(
-                    "SELECT kind, weight, source, value, occurred_at FROM signals WHERE id = ?",
-                    (playbook["source_signal_id"],),
+                    """
+                    SELECT kind, weight, source, value, occurred_at
+                    FROM signals
+                    WHERE id = ? AND user_id = ?
+                    """,
+                    (playbook["source_signal_id"], self._required_user_id()),
                 ).fetchone()
             )
             if signal is not None:
@@ -365,8 +394,8 @@ class PlaybookMixin:
         playbook = self._playbook_by_id(conn, application["playbook_id"])
         hypothesis = row_to_dict(
             conn.execute(
-                "SELECT version, status FROM hypotheses WHERE id = ?",
-                (application["hypothesis_id"],),
+                "SELECT version, status FROM hypotheses WHERE id = ? AND user_id = ?",
+                (application["hypothesis_id"], self._required_user_id()),
             ).fetchone()
         )
         return {

@@ -42,11 +42,13 @@ class BuildSessionMixin:
             cursor = conn.execute(
                 """
                 INSERT INTO build_sessions (
-                    bet_id, hypothesis_id, minutes, summary, notes, occurred_at, created_at
+                    user_id, bet_id, hypothesis_id, minutes, summary, notes, occurred_at,
+                    created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    self._required_user_id(),
                     bet["id"],
                     hypothesis["id"],
                     minutes_value,
@@ -72,8 +74,8 @@ class BuildSessionMixin:
         active_only: bool = False,
     ) -> list[dict[str, Any]]:
         bet = self.get_bet(slug)
-        params: list[Any] = [bet["id"]]
-        where = "bet_id = ?"
+        params: list[Any] = [bet["id"], self._required_user_id()]
+        where = "bet_id = ? AND user_id = ?"
         if active_only:
             hypothesis = self.get_active_hypothesis(slug)
             where += " AND hypothesis_id = ?"
@@ -102,9 +104,9 @@ class BuildSessionMixin:
                 for row in conn.execute(
                     """
                     SELECT minutes, occurred_at FROM build_sessions
-                    WHERE bet_id = ? AND hypothesis_id = ?
+                    WHERE bet_id = ? AND hypothesis_id = ? AND user_id = ?
                     """,
-                    (bet["id"], hypothesis["id"]),
+                    (bet["id"], hypothesis["id"], self._required_user_id()),
                 ).fetchall()
             ]
             exposure_rows = [
@@ -112,9 +114,9 @@ class BuildSessionMixin:
                 for row in conn.execute(
                     """
                     SELECT occurred_at FROM exposures
-                    WHERE bet_id = ? AND hypothesis_id = ?
+                    WHERE bet_id = ? AND hypothesis_id = ? AND user_id = ?
                     """,
-                    (bet["id"], hypothesis["id"]),
+                    (bet["id"], hypothesis["id"], self._required_user_id()),
                 ).fetchall()
             ]
         cutoff = datetime.now(UTC) - timedelta(days=window_days)

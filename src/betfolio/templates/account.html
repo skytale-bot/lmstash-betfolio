@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">Account</p>
+  <h1>{{ user.display_name }}</h1>
+  <p>{{ user.email }}</p>
+</section>
+<section class="grid two">
+  <article class="panel">
+    <h2>ChatGPT connection</h2>
+    <p class="muted">MCP URL</p>
+    <code>{{ settings.mcp_url }}</code>
+    <p class="muted">Issuer</p>
+    <code>{{ settings.issuer_url }}</code>
+    <p class="muted">Resource</p>
+    <code>{{ settings.resource_identifier }}</code>
+    <p class="muted">Scopes</p>
+    <code>{{ scopes }}</code>
+    <p><a class="button" href="/chatgpt/connect">Connection page</a></p>
+  </article>
+  <article class="panel">
+    <h2>Linked clients</h2>
+    {% for client in clients %}
+      <div class="list-row">
+        <div>
+          <strong>{{ client.client_name or "ChatGPT" }}</strong>
+          <p class="muted">{{ client.client_id }}</p>
+        </div>
+        {% if client.revoked_at %}
+          <span class="badge">revoked</span>
+        {% else %}
+          <form method="post" action="/account/revoke">
+            {{ csrf_input|safe }}
+            <input type="hidden" name="client_id" value="{{ client.client_id }}">
+            <button type="submit">Revoke</button>
+          </form>
+        {% endif %}
+      </div>
+    {% else %}
+      <p class="muted">No ChatGPT clients linked.</p>
+    {% endfor %}
+  </article>
+</section>
+{% endblock %}
