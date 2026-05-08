@@ -6,7 +6,7 @@ from typing import Any
 from fastmcp import FastMCP
 
 from betfolio.domain import BetfolioService
-from betfolio.mcp_auth import MCP_WRITE_META
+from betfolio.mcp_auth import MCP_WRITE_ANNOTATIONS, MCP_WRITE_META
 
 ToolResult = Callable[[Callable[[], Any], str], dict[str, Any]]
 
@@ -16,7 +16,7 @@ def register_asset_tools(
     service: BetfolioService,
     tool_result: ToolResult,
 ) -> None:
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def create_asset(
         kind: str,
         name: str,
@@ -46,7 +46,7 @@ def register_asset_tools(
             "Asset created.",
         )
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def edit_asset(
         asset_slug: str,
         kind: str,
@@ -80,7 +80,7 @@ def register_asset_tools(
             "Asset updated.",
         )
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def archive_asset(asset_slug: str) -> dict[str, Any]:
         """Archive a reusable asset."""
         return tool_result(lambda: service.archive_asset(asset_slug), "Asset archived.")

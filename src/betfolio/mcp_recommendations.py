@@ -7,7 +7,7 @@ from typing import Any
 from fastmcp import FastMCP
 
 from betfolio.domain import BetfolioService
-from betfolio.mcp_auth import MCP_READ_META, MCP_WRITE_META
+from betfolio.mcp_auth import MCP_READ_META, MCP_WRITE_ANNOTATIONS, MCP_WRITE_META
 
 ToolResult = Callable[[Callable[[], Any], str], dict[str, Any]]
 
@@ -22,7 +22,7 @@ def register_recommendation_tools(
         """Read reusable-learning recommendation nudges."""
         return json.dumps({"recommendations": service.recommendations()}, default=str)
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def dismiss_recommendation_nudge(nudge_key: str, reason: str = "") -> dict[str, Any]:
         """Dismiss a reusable-learning recommendation nudge."""
         return tool_result(
@@ -30,7 +30,7 @@ def register_recommendation_tools(
             "Recommendation dismissed.",
         )
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def apply_recommendation_nudge(nudge_key: str, notes: str) -> dict[str, Any]:
         """Apply a playbook recommendation nudge to its target bet."""
         return tool_result(

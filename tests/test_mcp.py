@@ -7,6 +7,7 @@ from fastmcp import Client
 
 from betfolio.app import _tool_result
 from betfolio.mcp_auth import mcp_scope_context
+from betfolio.mcp_read_tools import _bet_summary
 
 
 @pytest.mark.asyncio
@@ -18,6 +19,15 @@ async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
         templates = await client.list_resource_templates()
 
     assert {tool.name for tool in tools} >= {
+        "list_bets",
+        "get_bet",
+        "get_today_queue",
+        "list_tags",
+        "list_recommendations",
+        "get_flywheel",
+        "list_playbooks",
+        "list_assets",
+        "get_asset",
         "create_bet",
         "log_exposure",
         "advance_stage",
@@ -48,6 +58,210 @@ async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
 
 
 @pytest.mark.asyncio
+async def test_mcp_read_tools_return_context_and_preserve_privacy(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "Read Tools MCP"})
+        await client.call_tool(
+            "update_bet",
+            {
+                "slug": "read-tools-mcp",
+                "fields": {
+                    "audience": "solo founders",
+                    "pain": "launching quietly",
+                    "price_hypothesis": "$19/mo",
+                    "primary_channel": "seo",
+                    "next_marketing_action": "Publish utility",
+                    "audience_tags": ["Solo Founders"],
+                    "channel_tags": ["SEO"],
+                },
+            },
+        )
+        exposure = await client.call_tool(
+            "log_exposure",
+            {
+                "slug": "read-tools-mcp",
+                "channel": "reddit",
+                "reference": "private ref",
+                "notes": "private notes",
+            },
+        )
+        await client.call_tool(
+            "record_signal",
+            {
+                "slug": "read-tools-mcp",
+                "kind": "revenue",
+                "value": "$19",
+                "source": "Stripe",
+                "notes": "private signal notes",
+                "channel_tags": ["SEO"],
+            },
+        )
+        await client.call_tool(
+            "create_asset",
+            {
+                "kind": "copy",
+                "name": "Read Tool Asset",
+                "summary": "Reply copy that worked.",
+                "content": "Reusable asset content.",
+                "source_links": [
+                    {
+                        "target_type": "exposure",
+                        "target_id": exposure.data["data"]["exposure"]["id"],
+                    }
+                ],
+            },
+        )
+        await client.call_tool(
+            "extract_win",
+            {
+                "slug": "read-tools-mcp",
+                "name": "Read Tool Playbook",
+                "steps": ["Publish utility", "Ask for payment"],
+                "rationale": "Paid search intent",
+                "source_exposure_id": exposure.data["data"]["exposure"]["id"],
+            },
+        )
+        await client.call_tool(
+            "apply_playbook",
+            {
+                "slug": "read-tools-mcp",
+                "playbook_slug": "read-tool-playbook",
+                "notes": "Reuse on next launch",
+            },
+        )
+
+        bets = await client.call_tool("list_bets", {"tag": "seo"})
+        bet = await client.call_tool("get_bet", {"slug": "read-tools-mcp"})
+        today = await client.call_tool("get_today_queue", {"limit": 1})
+        tags = await client.call_tool("list_tags", {"kind": "audience"})
+        playbooks = await client.call_tool("list_playbooks", {"tag": "seo"})
+        assets = await client.call_tool("list_assets", {"kind": "copy"})
+        asset = await client.call_tool("get_asset", {"asset_slug": "read-tool-asset"})
+
+    assert bets.data["ok"] is True
+    assert bets.data["data"]["bets"][0]["slug"] == "read-tools-mcp"
+    assert bets.data["data"]["bets"][0]["next_action"] == "Publish utility"
+    assert bet.data["data"]["bet"]["slug"] == "read-tools-mcp"
+    assert bet.data["data"]["active_hypothesis"]["version"] == 1
+    assert today.data["data"]["items"][0]["bet"]["slug"] == "read-tools-mcp"
+    assert any(tag["slug"] == "solo-founders" for tag in tags.data["data"]["tags"])
+    assert any(
+        playbook["slug"] == "read-tool-playbook" for playbook in playbooks.data["data"]["playbooks"]
+    )
+    assert assets.data["data"]["assets"][0]["slug"] == "read-tool-asset"
+    assert "content" not in assets.data["data"]["assets"][0]
+    assert asset.data["data"]["content"] == "Reusable asset content."
+
+    read_payloads = [bets.data, bet.data, today.data, playbooks.data, assets.data, asset.data]
+    assert not _contains_private_read_key(read_payloads)
+    assert "private notes" not in json.dumps(read_payloads)
+    assert "private ref" not in json.dumps(read_payloads)
+
+
+@pytest.mark.asyncio
+async def test_mcp_read_tools_filter_bound_and_return_structured_errors(mcp_server):
+    async with Client(mcp_server) as client:
+        await client.call_tool("create_bet", {"name": "Read Filter A"})
+        await client.call_tool("create_bet", {"name": "Read Filter B"})
+        await client.call_tool(
+            "set_hypothesis_tags",
+            {"slug": "read-filter-a", "audience_tags": ["Operators"]},
+        )
+
+        limited = await client.call_tool("list_bets", {"limit": 1})
+        tagged = await client.call_tool("list_bets", {"tag": "operators"})
+        invalid_stage = await client.call_tool("list_bets", {"stage": "missing-stage"})
+        invalid_limit = await client.call_tool("get_today_queue", {"limit": 0})
+        missing_bet = await client.call_tool("get_bet", {"slug": "missing"})
+        missing_asset = await client.call_tool("get_asset", {"asset_slug": "missing"})
+        invalid_asset_kind = await client.call_tool("list_assets", {"kind": "bad"})
+        invalid_flywheel = await client.call_tool("get_flywheel", {"weight": "bad"})
+
+    assert len(limited.data["data"]["bets"]) == 1
+    assert [bet["slug"] for bet in tagged.data["data"]["bets"]] == ["read-filter-a"]
+    assert invalid_stage.data["ok"] is False
+    assert invalid_stage.data["missing"] == ["stage"]
+    assert invalid_limit.data["ok"] is False
+    assert invalid_limit.data["missing"] == ["limit"]
+    assert missing_bet.data["ok"] is False
+    assert missing_bet.data["missing"] == ["slug"]
+    assert missing_asset.data["ok"] is False
+    assert missing_asset.data["missing"] == ["asset_slug"]
+    assert invalid_asset_kind.data["ok"] is False
+    assert invalid_asset_kind.data["missing"] == ["kind"]
+    assert invalid_flywheel.data["ok"] is False
+    assert invalid_flywheel.data["missing"] == ["weight"]
+
+
+@pytest.mark.parametrize(
+    "tool_name",
+    [
+        "list_bets",
+        "list_playbooks",
+        "list_assets",
+        "list_recommendations",
+        "get_flywheel",
+    ],
+)
+@pytest.mark.asyncio
+async def test_mcp_read_tools_reject_empty_tag_filters(mcp_server, tool_name):
+    async with Client(mcp_server) as client:
+        result = await client.call_tool(tool_name, {"tag": "#"})
+
+    assert result.data["ok"] is False
+    assert result.data["missing"] == ["tag"]
+    assert result.data["next_action"] == "Adjust the read filters and try again."
+
+
+@pytest.mark.parametrize("tag", ["   ", "!!!"])
+@pytest.mark.asyncio
+async def test_mcp_read_tools_reject_blank_or_punctuation_only_tag_filter(mcp_server, tag):
+    async with Client(mcp_server) as client:
+        result = await client.call_tool("list_playbooks", {"tag": tag})
+
+    assert result.data["ok"] is False
+    assert result.data["missing"] == ["tag"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_recommendation_and_flywheel_read_tools(mcp_server):
+    async with Client(mcp_server) as client:
+        await _seed_mcp_recommendation_fixture(client)
+        recommendations = await client.call_tool("list_recommendations", {"tag": "seo"})
+        flywheel = await client.call_tool("get_flywheel", {"tag": "seo", "weight": "high"})
+
+    assert recommendations.data["ok"] is True
+    assert recommendations.data["data"]["recommendations"][0]["target"]["bet"]["slug"] == (
+        "mcp-launch-bet"
+    )
+    assert flywheel.data["ok"] is True
+    assert flywheel.data["data"]["strong_signals"][0]["weight"] == "high"
+    assert not _contains_private_read_key(recommendations.data)
+    assert not _contains_private_read_key(flywheel.data)
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_behavior_annotations(mcp_server):
+    async with Client(mcp_server) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+
+    read_tool = tools["list_bets"]
+    write_tool = tools["create_bet"]
+
+    assert read_tool.meta["securitySchemes"][0]["scopes"] == ["betfolio.read"]
+    assert _annotation(read_tool, "readOnlyHint") is True
+    assert _annotation(read_tool, "destructiveHint") is False
+    assert _annotation(read_tool, "openWorldHint") is False
+    assert write_tool.meta["securitySchemes"][0]["scopes"] == [
+        "betfolio.read",
+        "betfolio.write",
+    ]
+    assert _annotation(write_tool, "readOnlyHint") is False
+    assert _annotation(write_tool, "destructiveHint") is False
+    assert _annotation(write_tool, "openWorldHint") is False
+
+
+@pytest.mark.asyncio
 async def test_mcp_tools_return_structured_success_and_validation_error(mcp_server):
     async with Client(mcp_server) as client:
         created = await client.call_tool("create_bet", {"name": "MCP Bet"})
@@ -72,6 +286,36 @@ def test_mcp_write_tool_result_requires_write_scope_when_oauth_scopes_are_presen
     assert blocked["ok"] is False
     assert blocked["missing"] == ["betfolio.write"]
     assert allowed["ok"] is True
+
+
+def test_mcp_bet_summary_hides_unknown_fields_by_default():
+    payload = _bet_summary(
+        {
+            "slug": "safe-bet",
+            "name": "Safe Bet",
+            "status": "active",
+            "stage": "problem",
+            "stripe_customer_key": "cus_secret",
+            "billing_email": "user@example.com",
+            "private_draft": "do not leak",
+            "source": {
+                "bet": {
+                    "slug": "source-bet",
+                    "name": "Source Bet",
+                    "internal_token": "secret",
+                }
+            },
+        }
+    )
+
+    serialized = json.dumps(payload)
+
+    assert payload["slug"] == "safe-bet"
+    assert payload["name"] == "Safe Bet"
+    assert "cus_secret" not in serialized
+    assert "user@example.com" not in serialized
+    assert "do not leak" not in serialized
+    assert "secret" not in serialized
 
 
 @pytest.mark.asyncio
@@ -533,3 +777,20 @@ def _contains_key(value, key: str) -> bool:
     if isinstance(value, list):
         return any(_contains_key(item, key) for item in value)
     return False
+
+
+def _contains_private_read_key(value) -> bool:
+    if isinstance(value, dict):
+        return any(
+            key in {"id", "user_id", "reference"}
+            or key.endswith("_id")
+            or _contains_private_read_key(item)
+            for key, item in value.items()
+        )
+    if isinstance(value, list):
+        return any(_contains_private_read_key(item) for item in value)
+    return False
+
+
+def _annotation(tool, key: str):
+    return getattr(tool.annotations, key)

@@ -58,6 +58,16 @@ MCP requests to `/mcp` require OAuth bearer tokens; read resources require
 web routes redirect to login; public profile routes under `/u/{handle}` stay
 anonymous.
 
+ChatGPT can read portfolio context through plain MCP tools as well as resource
+URIs. Use read tools for natural-language requests and resources when a caller
+already knows the `betfolio://` URI:
+
+- `list_bets`, `get_bet`, and `get_today_queue` read portfolio and triage context
+- `list_tags`, `list_playbooks`, `list_assets`, and `get_asset` read reusable context
+- `list_recommendations` and `get_flywheel` read reusable-learning suggestions
+- mutating tools keep existing names such as `create_bet`, `log_exposure`,
+  `record_signal`, `pivot_bet`, `create_asset`, and `apply_recommendation_nudge`
+
 ### Local OAuth/MCP Inspector Runbook
 
 1. Run Betfolio with stable local secrets:

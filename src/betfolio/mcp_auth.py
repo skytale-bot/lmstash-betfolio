@@ -10,6 +10,16 @@ MCP_READ_META = {"securitySchemes": [{"type": "oauth2", "scopes": ["betfolio.rea
 MCP_WRITE_META = {
     "securitySchemes": [{"type": "oauth2", "scopes": ["betfolio.read", "betfolio.write"]}]
 }
+MCP_READ_ANNOTATIONS = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "openWorldHint": False,
+}
+MCP_WRITE_ANNOTATIONS = {
+    "readOnlyHint": False,
+    "destructiveHint": False,
+    "openWorldHint": False,
+}
 
 _CURRENT_MCP_SCOPES: ContextVar[frozenset[str] | None] = ContextVar(
     "betfolio_mcp_scopes",

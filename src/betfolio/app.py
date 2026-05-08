@@ -20,9 +20,15 @@ from betfolio.config import Settings, load_settings
 from betfolio.db import Database
 from betfolio.domain import BetfolioError, BetfolioService, NotFoundError, ValidationError
 from betfolio.mcp_assets import register_asset_tools
-from betfolio.mcp_auth import MCP_READ_META, MCP_WRITE_META, require_mcp_write_scope
+from betfolio.mcp_auth import (
+    MCP_READ_META,
+    MCP_WRITE_ANNOTATIONS,
+    MCP_WRITE_META,
+    require_mcp_write_scope,
+)
 from betfolio.mcp_build_sessions import register_build_session_tools
 from betfolio.mcp_playbooks import register_playbook_tools
+from betfolio.mcp_read_tools import register_read_tools
 from betfolio.mcp_recommendations import register_recommendation_tools
 from betfolio.security import CsrfMiddleware, SecurityHeadersMiddleware, csrf_context
 from betfolio.web_assets import register_asset_routes
@@ -87,7 +93,9 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
         """Read reusable portfolio learning across bets."""
         return json.dumps(service.flywheel(), default=str)
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    register_read_tools(mcp, service)
+
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def create_bet(name: str, slug: str | None = None) -> dict[str, Any]:
         """Create a new portfolio bet."""
         return _tool_result(
@@ -95,7 +103,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Bet created.",
         )
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def update_bet(slug: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Update evidence fields for a bet."""
         return _tool_result(
@@ -103,12 +111,12 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Bet updated.",
         )
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def advance_stage(slug: str, stage: str) -> dict[str, Any]:
         """Advance a bet stage if gate requirements pass."""
         return _tool_result(lambda: service.advance_stage(slug, stage), "Stage advanced.")
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def log_exposure(
         slug: str,
         channel: str,
@@ -134,7 +142,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Exposure logged.",
         )
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def record_signal(
         slug: str,
         kind: str,
@@ -160,12 +168,12 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Signal recorded.",
         )
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def create_tag(kind: str, name: str) -> dict[str, Any]:
         """Create or reuse one audience or channel taxonomy tag."""
         return _tool_result(lambda: service.create_tag(kind, name), "Tag ready.")
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def set_hypothesis_tags(
         slug: str,
         audience_tags: list[str] | None = None,
@@ -181,7 +189,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Hypothesis tags updated.",
         )
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def pivot_bet(
         slug: str,
         pivot_reason: str,
@@ -206,7 +214,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
             "Bet pivoted.",
         )
 
-    @mcp.tool(meta=MCP_WRITE_META)
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def decide_bet(slug: str, decision_type: str, reason: str) -> dict[str, Any]:
         """Record a portfolio decision for a bet."""
         return _tool_result(
