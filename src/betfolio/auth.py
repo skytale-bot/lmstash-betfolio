@@ -5,12 +5,13 @@ import hashlib
 import hmac
 import json
 import secrets
+from collections.abc import Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
@@ -22,6 +23,9 @@ from betfolio.errors import NotFoundError, ValidationError
 SESSION_COOKIE_NAME = "betfolio_session"
 _PASSWORD_HASHER = PasswordHasher()
 _CURRENT_USER_ID: ContextVar[int | None] = ContextVar("betfolio_user_id", default=None)
+_SESSION_LAST_SEEN_UPDATE_INTERVAL = timedelta(minutes=5)
+_TRUSTED_HTTPS_REDIRECT_HOSTS = {"chatgpt.com", "chat.openai.com"}
+_TRUSTED_LOCAL_REDIRECT_HOSTS = {"localhost", "127.0.0.1"}
 
 
 @dataclass(frozen=True)
@@ -29,6 +33,12 @@ class AuthenticatedUser:
     id: int
     email: str
     display_name: str
+
+
+@dataclass(frozen=True)
+class VerifiedAccessToken:
+    user: AuthenticatedUser
+    scopes: tuple[str, ...]
 
 
 class AuthError(Exception):
@@ -112,7 +122,7 @@ class AuthService:
         with self.db.connect() as conn:
             row = conn.execute(
                 """
-                SELECT users.*, web_sessions.id AS session_id
+                SELECT users.*, web_sessions.id AS session_id, web_sessions.last_seen_at
                 FROM web_sessions
                 JOIN users ON users.id = web_sessions.user_id
                 WHERE web_sessions.session_hash = ?
@@ -123,10 +133,7 @@ class AuthService:
             ).fetchone()
             if row is None:
                 return None
-            conn.execute(
-                "UPDATE web_sessions SET last_seen_at = ? WHERE id = ?",
-                (_now(), row["session_id"]),
-            )
+            self._touch_session_if_stale(conn, row)
         return AuthenticatedUser(int(row["id"]), str(row["email"]), str(row["display_name"]))
 
     def invalidate_session(self, session_token: str | None) -> None:
@@ -142,7 +149,7 @@ class AuthService:
         redirect_uris = [
             str(uri).strip()
             for uri in metadata.get("redirect_uris", [])
-            if str(uri).strip().startswith(("https://", "http://localhost", "http://127.0.0.1"))
+            if _is_trusted_redirect_uri(str(uri).strip())
         ]
         if not redirect_uris:
             raise ValidationError("OAuth client redirect URI is required.", ["redirect_uris"])
@@ -188,7 +195,10 @@ class AuthService:
         resource = params.get("resource") or self.settings.resource_identifier
         if resource != self.settings.resource_identifier:
             raise ValidationError("OAuth resource is invalid.", ["resource"])
-        scope = self._scope_string(params.get("scope"))
+        scope = self._scope_string(
+            params.get("scope"),
+            allowed_scopes=str(client["scope"]).split(),
+        )
         return {
             "client": dict(client),
             "redirect_uri": redirect_uri,
@@ -295,6 +305,14 @@ class AuthService:
         *,
         required_scopes: tuple[str, ...] = ("betfolio.read",),
     ) -> AuthenticatedUser:
+        return self.verify_access_token_grant(token, required_scopes=required_scopes).user
+
+    def verify_access_token_grant(
+        self,
+        token: str,
+        *,
+        required_scopes: tuple[str, ...] = ("betfolio.read",),
+    ) -> VerifiedAccessToken:
         payload = self._decode_access_token(token)
         now = int(datetime.now(UTC).timestamp())
         if payload.get("iss") != self.settings.issuer_url:
@@ -318,10 +336,15 @@ class AuthService:
             ).fetchone()
             if grant is None:
                 raise AuthError("Token is revoked.")
-        return self.user_by_id(int(payload["sub"]))
+        return VerifiedAccessToken(
+            user=self.user_by_id(int(payload["sub"])),
+            scopes=tuple(str(payload.get("scope", "")).split()),
+        )
 
     def revoke_token(self, token: str, client_id: str | None = None) -> None:
         token_hash = _hash_secret(token)
+        access_jti = self._access_token_jti(token)
+        access_lookup = access_jti or token
         now = _now()
         with self.db.connect() as conn:
             conn.execute(
@@ -332,7 +355,7 @@ class AuthService:
                    OR access_jti = ?
                    OR (? IS NOT NULL AND client_id = ? AND refresh_token_hash = ?)
                 """,
-                (now, token_hash, token, client_id, client_id, token_hash),
+                (now, token_hash, access_lookup, client_id, client_id, token_hash),
             )
             conn.execute(
                 """
@@ -462,11 +485,19 @@ class AuthService:
             raise ValidationError("OAuth client is invalid.", ["client_id"])
         return client
 
-    def _scope_string(self, value: Any) -> str:
-        requested = str(value or " ".join(self.settings.oauth_scopes)).split()
-        allowed = set(self.settings.oauth_scopes)
-        scopes = [scope for scope in requested if scope in allowed]
-        return " ".join(scopes or self.settings.oauth_scopes)
+    def _scope_string(
+        self,
+        value: Any,
+        *,
+        allowed_scopes: Iterable[str] | None = None,
+    ) -> str:
+        allowed = tuple(allowed_scopes or self.settings.oauth_scopes)
+        requested = str(value or " ".join(allowed)).split()
+        unsupported = [scope for scope in requested if scope not in allowed]
+        if unsupported:
+            raise ValidationError("OAuth scope is invalid.", ["scope"])
+        scopes = list(dict.fromkeys(requested))
+        return " ".join(scopes or allowed)
 
     def _normalize_email(self, email: str) -> str:
         value = email.strip().lower()
@@ -477,6 +508,24 @@ class AuthService:
     def _validate_password(self, password: str) -> None:
         if len(password) < 10:
             raise ValidationError("Password must be at least 10 characters.", ["password"])
+
+    def _access_token_jti(self, token: str) -> str | None:
+        try:
+            payload = self._decode_access_token(token)
+        except (AuthError, json.JSONDecodeError):
+            return None
+        jti = payload.get("jti")
+        return str(jti) if jti else None
+
+    def _touch_session_if_stale(self, conn: Any, row: Any) -> None:
+        now = datetime.now(UTC)
+        last_seen_at = _parse_datetime(str(row["last_seen_at"]))
+        if last_seen_at is not None and now - last_seen_at < _SESSION_LAST_SEEN_UPDATE_INTERVAL:
+            return
+        conn.execute(
+            "UPDATE web_sessions SET last_seen_at = ? WHERE id = ?",
+            (now.isoformat(), row["session_id"]),
+        )
 
 
 def hash_password(password: str) -> str:
@@ -513,6 +562,25 @@ def authorization_redirect_uri(redirect_uri: str, code: str, state: str = "") ->
     if state:
         params["state"] = state
     return f"{redirect_uri}?{urlencode(params)}"
+
+
+def _is_trusted_redirect_uri(uri: str) -> bool:
+    parsed = urlsplit(uri)
+    if parsed.scheme == "https":
+        return parsed.hostname in _TRUSTED_HTTPS_REDIRECT_HOSTS
+    if parsed.scheme == "http":
+        return parsed.hostname in _TRUSTED_LOCAL_REDIRECT_HOSTS
+    return False
+
+
+def _parse_datetime(value: str) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def _hash_secret(value: str) -> str:

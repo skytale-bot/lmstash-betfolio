@@ -74,11 +74,13 @@ Pass criteria:
 4. Ask ChatGPT to list today's Betfolio queue.
 5. Ask ChatGPT to create a test bet.
 6. Confirm the new bet appears in the web UI for the same account.
+7. Confirm the authorization screen shows a ChatGPT redirect origin before approval.
 
 Pass criteria:
 
 - ChatGPT starts the OAuth flow without manual token entry.
 - ChatGPT sends bearer tokens on MCP calls.
+- write tools require the `betfolio.write` scope.
 - web and ChatGPT actions resolve to the same Betfolio user.
 
 ## Release Stability

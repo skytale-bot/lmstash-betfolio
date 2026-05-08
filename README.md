@@ -51,8 +51,12 @@ ChatGPT discovers Betfolio OAuth metadata from:
 - `/.well-known/oauth-authorization-server`
 - `/oauth/register`, `/oauth/authorize`, `/oauth/token`, and `/oauth/revoke`
 
-MCP requests to `/mcp` require OAuth bearer tokens. Anonymous private web routes
-redirect to login; public profile routes under `/u/{handle}` stay anonymous.
+Dynamic client registration accepts ChatGPT redirect hosts plus local development
+redirects only. The authorization screen shows the redirect origin before consent.
+MCP requests to `/mcp` require OAuth bearer tokens; read resources require
+`betfolio.read`, while mutating tools require `betfolio.write`. Anonymous private
+web routes redirect to login; public profile routes under `/u/{handle}` stay
+anonymous.
 
 ### Local OAuth/MCP Inspector Runbook
 

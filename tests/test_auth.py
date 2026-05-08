@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from datetime import UTC, datetime
 
 import pytest
 from starlette.testclient import TestClient
 
-from betfolio.auth import AuthError, AuthService
+from betfolio.auth import SESSION_COOKIE_NAME, AuthError, AuthService
 from betfolio.config import Settings
 from betfolio.domain import NotFoundError, ValidationError
 from tests.helpers import CsrfTestClient
@@ -139,6 +140,73 @@ def test_oauth_metadata_dcr_pkce_token_verification_and_revocation(web_app):
         auth.token_from_refresh_token(token["refresh_token"], client_id)
 
 
+def test_oauth_revoke_access_token_revokes_backing_grant(web_app):
+    client = CsrfTestClient(web_app)
+    auth = web_app.state.betfolio_auth
+    registration = client.post(
+        "/oauth/register",
+        json={
+            "client_name": "ChatGPT",
+            "redirect_uris": ["https://chat.openai.com/aip/auth/callback"],
+            "scope": "betfolio.read betfolio.write",
+        },
+    )
+    verifier = "x" * 64
+    token = _new_oauth_token(
+        client, registration.json()["client_id"], verifier, _pkce_challenge(verifier)
+    )
+
+    auth.revoke_token(token["access_token"], registration.json()["client_id"])
+
+    with pytest.raises(AuthError):
+        auth.verify_access_token(token["access_token"])
+
+
+def test_oauth_authorize_rejects_scope_escalation_beyond_registered_client(web_app):
+    client = CsrfTestClient(web_app)
+    registration = client.post(
+        "/oauth/register",
+        json={
+            "client_name": "Read Only",
+            "redirect_uris": ["https://chatgpt.com/connector/oauth/test"],
+            "scope": "betfolio.read",
+        },
+    )
+
+    authorize = client.get(
+        "/oauth/authorize",
+        params={
+            "response_type": "code",
+            "client_id": registration.json()["client_id"],
+            "redirect_uri": "https://chatgpt.com/connector/oauth/test",
+            "scope": "betfolio.read betfolio.write",
+            "state": "state-1",
+            "code_challenge": _pkce_challenge("x" * 64),
+            "code_challenge_method": "S256",
+            "resource": "http://127.0.0.1:8000/mcp",
+        },
+    )
+
+    assert authorize.status_code == 400
+    assert "scope" in authorize.text.lower()
+
+
+def test_oauth_register_rejects_untrusted_redirect_hosts(web_app):
+    client = TestClient(web_app)
+
+    response = client.post(
+        "/oauth/register",
+        json={
+            "client_name": "Fake ChatGPT",
+            "redirect_uris": ["https://evil.example/callback"],
+            "scope": "betfolio.read",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_client_metadata"
+
+
 def test_oauth_authorize_csp_allows_validated_redirect_origin(web_app):
     client = CsrfTestClient(web_app)
     registration = client.post(
@@ -168,6 +236,7 @@ def test_oauth_authorize_csp_allows_validated_redirect_origin(web_app):
         authorize.headers["content-security-policy"]
         == "default-src 'self'; base-uri 'self'; form-action 'self' https://chatgpt.com"
     )
+    assert "https://chatgpt.com" in authorize.text
 
 
 def test_mcp_http_requires_bearer_challenge(web_app):
@@ -175,6 +244,61 @@ def test_mcp_http_requires_bearer_challenge(web_app):
 
     assert response.status_code == 401
     assert "resource_metadata" in response.headers["www-authenticate"]
+
+
+def test_static_assets_skip_session_lookup(web_app, monkeypatch):
+    calls = 0
+    original = web_app.state.betfolio_auth.session_user
+
+    def counted_session_user(session_token):
+        nonlocal calls
+        calls += 1
+        return original(session_token)
+
+    monkeypatch.setattr(web_app.state.betfolio_auth, "session_user", counted_session_user)
+    client = TestClient(web_app)
+    client.cookies.set(SESSION_COOKIE_NAME, "present")
+
+    response = client.get("/static/styles.css")
+
+    assert response.status_code == 200
+    assert calls == 0
+
+
+def test_session_last_seen_update_is_debounced(db_path):
+    auth = AuthService(_bootstrapped_db(db_path), Settings(database_path=db_path))
+    user = auth.register_user("seen@example.com", "Seen", "correct horse password")
+    session = auth.create_session(user.id)
+    current_seen = datetime.now(UTC).replace(microsecond=0).isoformat()
+    old_seen = "2000-01-01T00:00:00+00:00"
+    with auth.db.connect() as conn:
+        session_id = conn.execute(
+            "SELECT id FROM web_sessions WHERE user_id = ?",
+            (user.id,),
+        ).fetchone()["id"]
+        conn.execute(
+            "UPDATE web_sessions SET last_seen_at = ? WHERE id = ?", (current_seen, session_id)
+        )
+
+    auth.session_user(session)
+    with auth.db.connect() as conn:
+        fresh_row = conn.execute(
+            "SELECT last_seen_at FROM web_sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+        conn.execute(
+            "UPDATE web_sessions SET last_seen_at = ? WHERE id = ?", (old_seen, session_id)
+        )
+
+    auth.session_user(session)
+    with auth.db.connect() as conn:
+        old_row = conn.execute(
+            "SELECT last_seen_at FROM web_sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+
+    assert fresh_row["last_seen_at"] == current_seen
+    assert old_row["last_seen_at"] != old_seen
 
 
 def test_user_scoped_domain_isolation(db_path):

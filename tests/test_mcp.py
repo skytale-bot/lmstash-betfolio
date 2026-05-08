@@ -5,6 +5,9 @@ import json
 import pytest
 from fastmcp import Client
 
+from betfolio.app import _tool_result
+from betfolio.mcp_auth import mcp_scope_context
+
 
 @pytest.mark.asyncio
 async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
@@ -58,6 +61,17 @@ async def test_mcp_tools_return_structured_success_and_validation_error(mcp_serv
     assert created.data["data"]["active_hypothesis"]["version"] == 1
     assert blocked.data["ok"] is False
     assert "price_hypothesis" in blocked.data["missing"]
+
+
+def test_mcp_write_tool_result_requires_write_scope_when_oauth_scopes_are_present():
+    with mcp_scope_context(("betfolio.read",)):
+        blocked = _tool_result(lambda: {"created": True}, "Created.")
+    with mcp_scope_context(("betfolio.read", "betfolio.write")):
+        allowed = _tool_result(lambda: {"created": True}, "Created.")
+
+    assert blocked["ok"] is False
+    assert blocked["missing"] == ["betfolio.write"]
+    assert allowed["ok"] is True
 
 
 @pytest.mark.asyncio

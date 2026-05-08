@@ -14,13 +14,13 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from starlette.templating import Jinja2Templates
 
-from betfolio.auth import AuthService
+from betfolio.auth import AuthError, AuthService
 from betfolio.auth_middleware import BetfolioAuthMiddleware
 from betfolio.config import Settings, load_settings
 from betfolio.db import Database
 from betfolio.domain import BetfolioError, BetfolioService, NotFoundError, ValidationError
 from betfolio.mcp_assets import register_asset_tools
-from betfolio.mcp_auth import MCP_READ_META, MCP_WRITE_META
+from betfolio.mcp_auth import MCP_READ_META, MCP_WRITE_META, require_mcp_write_scope
 from betfolio.mcp_build_sessions import register_build_session_tools
 from betfolio.mcp_playbooks import register_playbook_tools
 from betfolio.mcp_recommendations import register_recommendation_tools
@@ -448,7 +448,15 @@ def create_app(settings: Settings | None = None) -> Starlette:
 
 def _tool_result(operation: Callable[[], Any], message: str) -> dict[str, Any]:
     try:
+        require_mcp_write_scope()
         data = operation()
+    except AuthError as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "missing": ["betfolio.write"],
+            "next_action": "Reconnect with write access.",
+        }
     except ValidationError as exc:
         return {
             "ok": False,

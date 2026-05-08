@@ -79,6 +79,10 @@ The system SHALL implement OAuth authorization-code flow with PKCE so ChatGPT re
 - **WHEN** ChatGPT registers a client with a valid redirect URI and metadata
 - **THEN** the system stores the OAuth client and returns a client identifier usable for authorization
 
+#### Scenario: Dynamic client registration rejects untrusted redirect hosts
+- **WHEN** a client registers with a non-ChatGPT, non-local redirect URI
+- **THEN** the system rejects the client metadata
+
 #### Scenario: Authorization requires web login
 - **WHEN** ChatGPT starts authorization and no Betfolio web session is active
 - **THEN** the system prompts the user to log in before consent can continue
@@ -86,6 +90,10 @@ The system SHALL implement OAuth authorization-code flow with PKCE so ChatGPT re
 #### Scenario: Authorization consent creates code for current user
 - **WHEN** a logged-in user approves a valid ChatGPT authorization request
 - **THEN** the system creates a short-lived authorization code bound to that user, client, redirect URI, scope, resource, and PKCE challenge
+
+#### Scenario: Authorization rejects client scope escalation
+- **WHEN** a client requests scopes beyond its registered scope set
+- **THEN** the system rejects the authorization request
 
 #### Scenario: Token exchange enforces PKCE
 - **WHEN** ChatGPT exchanges an authorization code with the correct code verifier

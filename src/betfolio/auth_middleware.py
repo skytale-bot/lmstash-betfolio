@@ -10,6 +10,7 @@ from starlette.types import ASGIApp
 
 from betfolio.auth import SESSION_COOKIE_NAME, AuthService, user_context
 from betfolio.config import Settings
+from betfolio.mcp_auth import mcp_scope_context
 
 
 class BetfolioAuthMiddleware(BaseHTTPMiddleware):
@@ -25,6 +26,11 @@ class BetfolioAuthMiddleware(BaseHTTPMiddleware):
     ) -> Response:
         if self._is_mcp_request(request):
             return await self._mcp_request(request, call_next)
+
+        if self._skips_session_lookup(request.url.path):
+            request.state.user = None
+            with user_context(None):
+                return await call_next(request)
 
         user = self.auth.session_user(request.cookies.get(SESSION_COOKIE_NAME))
         request.state.user = user
@@ -49,11 +55,13 @@ class BetfolioAuthMiddleware(BaseHTTPMiddleware):
         if scheme.lower() != "bearer" or not token:
             return self._challenge()
         try:
-            user = self.auth.verify_access_token(token, required_scopes=("betfolio.read",))
+            grant = self.auth.verify_access_token_grant(token, required_scopes=("betfolio.read",))
         except Exception:
             return self._challenge()
+        user = grant.user
         request.state.user = user
-        with user_context(user.id):
+        request.state.oauth_scopes = grant.scopes
+        with user_context(user.id), mcp_scope_context(grant.scopes):
             return await call_next(request)
 
     def _challenge(self) -> Response:
@@ -70,6 +78,21 @@ class BetfolioAuthMiddleware(BaseHTTPMiddleware):
 
     def _is_public_path(self, path: str) -> bool:
         if path in {"/login", "/register", "/healthz"}:
+            return True
+        return path.startswith(
+            (
+                "/static/",
+                "/public/",
+                "/u/",
+                "/oauth/token",
+                "/oauth/register",
+                "/oauth/revoke",
+                "/.well-known/",
+            )
+        )
+
+    def _skips_session_lookup(self, path: str) -> bool:
+        if path == "/healthz":
             return True
         return path.startswith(
             (

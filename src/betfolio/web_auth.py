@@ -156,6 +156,7 @@ def register_auth_routes(
                 "client": data["client"],
                 "scope": data["scope"],
                 "resource": data["resource"],
+                "redirect_origin": _redirect_origin(str(data["redirect_uri"])),
                 "params": params,
             },
         )
@@ -238,12 +239,16 @@ def _authorization_server_metadata(settings: Settings) -> dict[str, Any]:
 
 
 def _authorize_content_security_policy(redirect_uri: str) -> str:
-    redirect = urlsplit(redirect_uri)
-    redirect_origin = f"{redirect.scheme}://{redirect.netloc}" if redirect.netloc else ""
+    redirect_origin = _redirect_origin(redirect_uri)
     form_action = "'self'"
     if redirect_origin:
         form_action = f"{form_action} {redirect_origin}"
     return f"default-src 'self'; base-uri 'self'; form-action {form_action}"
+
+
+def _redirect_origin(redirect_uri: str) -> str:
+    redirect = urlsplit(redirect_uri)
+    return f"{redirect.scheme}://{redirect.netloc}" if redirect.netloc else ""
 
 
 def _auth_page(
