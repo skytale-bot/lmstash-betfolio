@@ -73,6 +73,17 @@ The system SHALL keep MCP responses focused on user-requested portfolio, hypothe
 - **WHEN** an MCP tool completes successfully
 - **THEN** the response contains the affected bet, active hypothesis summary, user-visible result, tags when relevant, and next recommended action without exposing internal secrets
 
+### Requirement: MCP tools support playbook creation
+The system SHALL expose MCP tools that create reusable playbooks through shared domain services.
+
+#### Scenario: Create standalone playbook through ChatGPT
+- **WHEN** ChatGPT calls `create_playbook` with a playbook name, concrete steps, optional summary, and optional audience or channel tags
+- **THEN** the tool creates a user-created playbook and returns structured confirmation with public playbook fields
+
+#### Scenario: Reject incomplete standalone playbook through ChatGPT
+- **WHEN** ChatGPT calls `create_playbook` without a name or without concrete steps
+- **THEN** the tool rejects the operation and returns structured missing requirements
+
 ### Requirement: MCP tools support playbook extraction
 The system SHALL expose an `extract_win` MCP tool that creates a reusable playbook from a source bet and optional source evidence through shared domain services.
 

@@ -66,7 +66,8 @@ already knows the `betfolio://` URI:
 - `list_tags`, `list_playbooks`, `list_assets`, and `get_asset` read reusable context
 - `list_recommendations` and `get_flywheel` read reusable-learning suggestions
 - mutating tools keep existing names such as `create_bet`, `log_exposure`,
-  `record_signal`, `pivot_bet`, `create_asset`, and `apply_recommendation_nudge`
+  `record_signal`, `pivot_bet`, `create_playbook`, `create_asset`, and
+  `apply_recommendation_nudge`
 
 ### Local OAuth/MCP Inspector Runbook
 
@@ -242,8 +243,9 @@ recipe that can be reused on another bet.
   provided
 - applied playbooks are recorded as notes against the bet's active hypothesis
 - the web UI exposes playbooks at `/playbooks` and from bet detail
-- MCP exposes extraction through `extract_win`, application through
-  `apply_playbook`, and read context through `betfolio://playbooks`
+- MCP exposes standalone creation through `create_playbook`, extraction through
+  `extract_win`, application through `apply_playbook`, and read context through
+  `betfolio://playbooks`
 
 ## Flywheel Dashboard
 

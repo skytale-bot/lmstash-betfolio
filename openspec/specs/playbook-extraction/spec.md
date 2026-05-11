@@ -7,7 +7,7 @@ TBD - created by archiving change add-playbook-extraction. Update Purpose after 
 The system SHALL allow users to create reusable playbooks with a name, summary, concrete steps, optional audience/channel taxonomy tags, and default/user-created provenance.
 
 #### Scenario: Create user playbook
-- **WHEN** a user or MCP client creates a playbook with a name and at least one step
+- **WHEN** a user or MCP client calls the playbook creation flow with a name and at least one step
 - **THEN** the system stores the playbook as user-created and returns its public slug, name, steps, and tags
 
 #### Scenario: Reject incomplete playbook
@@ -61,4 +61,3 @@ The system SHALL allow user-created playbooks to be edited while preserving sour
 #### Scenario: Preserve seeded defaults
 - **WHEN** a user attempts to edit a seeded default playbook directly
 - **THEN** the system rejects the edit or creates a user-owned copy without mutating the seeded default
-

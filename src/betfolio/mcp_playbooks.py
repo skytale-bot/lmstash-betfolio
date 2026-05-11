@@ -17,6 +17,26 @@ def register_playbook_tools(
     tool_result: ToolResult,
 ) -> None:
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
+    def create_playbook(
+        name: str,
+        steps: list[str],
+        summary: str = "",
+        audience_tags: list[str] | None = None,
+        channel_tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Create a reusable playbook."""
+        return tool_result(
+            lambda: service.create_playbook(
+                name=name,
+                summary=summary,
+                steps=steps,
+                audience_tags=audience_tags,
+                channel_tags=channel_tags,
+            ),
+            "Playbook created.",
+        )
+
+    @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def extract_win(
         slug: str,
         name: str,

@@ -32,6 +32,7 @@ async def test_mcp_lists_tools_resources_and_prompts(mcp_server):
         "log_exposure",
         "advance_stage",
         "set_hypothesis_tags",
+        "create_playbook",
         "extract_win",
         "apply_playbook",
         "create_asset",
@@ -556,6 +557,40 @@ async def test_mcp_prompt_text_guides_weekly_retro(mcp_server):
 
 
 @pytest.mark.asyncio
+async def test_mcp_creates_playbook(mcp_server):
+    async with Client(mcp_server) as client:
+        created = await client.call_tool(
+            "create_playbook",
+            {
+                "name": "MCP Manual Playbook",
+                "summary": "A reusable launch loop.",
+                "steps": ["Publish utility", "Ask for payment"],
+                "audience_tags": ["Founders"],
+                "channel_tags": ["SEO"],
+            },
+        )
+        listed = await client.call_tool("list_playbooks", {"tag": "seo"})
+        resource = await client.read_resource("betfolio://playbooks")
+
+    playbook_payload = json.loads(resource[0].text)
+    serialized = json.dumps([created.data, listed.data, playbook_payload])
+
+    assert created.data["ok"] is True
+    assert created.data["message"] == "Playbook created."
+    assert created.data["data"]["slug"] == "mcp-manual-playbook"
+    assert created.data["data"]["steps"] == ["Publish utility", "Ask for payment"]
+    assert {tag["slug"] for tag in created.data["data"]["tags"]} == {"founders", "seo"}
+    assert any(
+        playbook["slug"] == "mcp-manual-playbook" for playbook in listed.data["data"]["playbooks"]
+    )
+    assert any(
+        playbook["slug"] == "mcp-manual-playbook" for playbook in playbook_payload["playbooks"]
+    )
+    assert not _contains_key(created.data["data"], "id")
+    assert "playbook_id" not in serialized
+
+
+@pytest.mark.asyncio
 async def test_mcp_extracts_and_applies_playbook(mcp_server):
     async with Client(mcp_server) as client:
         await client.call_tool("create_bet", {"name": "MCP Win"})
@@ -597,6 +632,20 @@ async def test_mcp_extracts_and_applies_playbook(mcp_server):
 async def test_mcp_playbook_validation_error(mcp_server):
     async with Client(mcp_server) as client:
         await client.call_tool("create_bet", {"name": "Bad Playbook MCP"})
+        created = await client.call_tool(
+            "create_playbook",
+            {
+                "name": "",
+                "steps": [],
+            },
+        )
+        missing_steps = await client.call_tool(
+            "create_playbook",
+            {
+                "name": "Missing Steps Playbook",
+                "steps": [],
+            },
+        )
         result = await client.call_tool(
             "extract_win",
             {
@@ -607,6 +656,10 @@ async def test_mcp_playbook_validation_error(mcp_server):
             },
         )
 
+    assert created.data["ok"] is False
+    assert "name" in created.data["missing"]
+    assert missing_steps.data["ok"] is False
+    assert "steps" in missing_steps.data["missing"]
     assert result.data["ok"] is False
     assert "rationale" in result.data["missing"]
 
