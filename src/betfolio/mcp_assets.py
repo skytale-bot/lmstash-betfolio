@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from fastmcp import FastMCP
 
 from betfolio.domain import BetfolioService
 from betfolio.mcp_auth import MCP_WRITE_ANNOTATIONS, MCP_WRITE_META
-
-ToolResult = Callable[[Callable[[], Any], str], dict[str, Any]]
+from betfolio.mcp_guidance import ToolResult
 
 
 def register_asset_tools(
@@ -44,6 +42,7 @@ def register_asset_tools(
                 source_playbook_slug=source_playbook_slug,
             ),
             "Asset created.",
+            "Reuse this asset in the next distribution action or link it to a source bet.",
         )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
@@ -78,9 +77,14 @@ def register_asset_tools(
                 source_playbook_slug=source_playbook_slug,
             ),
             "Asset updated.",
+            "Reuse the updated asset or archive it once it stops helping active bets.",
         )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def archive_asset(asset_slug: str) -> dict[str, Any]:
         """Archive a reusable asset."""
-        return tool_result(lambda: service.archive_asset(asset_slug), "Asset archived.")
+        return tool_result(
+            lambda: service.archive_asset(asset_slug),
+            "Asset archived.",
+            "Review active assets before reusing launch material.",
+        )

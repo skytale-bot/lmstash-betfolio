@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from fastmcp import FastMCP
 
 from betfolio.domain import BetfolioService
 from betfolio.mcp_auth import MCP_WRITE_ANNOTATIONS, MCP_WRITE_META
-
-ToolResult = Callable[[Callable[[], Any], str], dict[str, Any]]
+from betfolio.mcp_guidance import ToolResult
 
 
 def register_build_session_tools(
@@ -34,4 +32,5 @@ def register_build_session_tools(
                 occurred_at=occurred_at,
             ),
             "Build session logged.",
+            "Log distribution exposure before adding more build time.",
         )

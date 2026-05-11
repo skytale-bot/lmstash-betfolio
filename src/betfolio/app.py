@@ -27,6 +27,7 @@ from betfolio.mcp_auth import (
     require_mcp_write_scope,
 )
 from betfolio.mcp_build_sessions import register_build_session_tools
+from betfolio.mcp_guidance import with_next_action
 from betfolio.mcp_playbooks import register_playbook_tools
 from betfolio.mcp_read_tools import register_read_tools
 from betfolio.mcp_recommendations import register_recommendation_tools
@@ -101,6 +102,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
         return _tool_result(
             lambda: _with_active_hypothesis(service, service.create_bet(name=name, slug=slug)),
             "Bet created.",
+            "Fill audience, pain, price, and one concrete next marketing action.",
         )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
@@ -109,12 +111,17 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
         return _tool_result(
             lambda: _with_active_hypothesis(service, service.update_bet(slug, **fields)),
             "Bet updated.",
+            "Log the next exposure or signal that proves this update.",
         )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def advance_stage(slug: str, stage: str) -> dict[str, Any]:
         """Advance a bet stage if gate requirements pass."""
-        return _tool_result(lambda: service.advance_stage(slug, stage), "Stage advanced.")
+        return _tool_result(
+            lambda: service.advance_stage(slug, stage),
+            "Stage advanced.",
+            "Check the new stage gate and choose the next marketing action.",
+        )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def log_exposure(
@@ -140,6 +147,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
                 channel_tags=channel_tags,
             ),
             "Exposure logged.",
+            "Record any reply, signup, preorder, revenue, or market signal from this exposure.",
         )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
@@ -166,12 +174,17 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
                 channel_tags=channel_tags,
             ),
             "Signal recorded.",
+            "Update the bet with the next marketing action this signal justifies.",
         )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def create_tag(kind: str, name: str) -> dict[str, Any]:
         """Create or reuse one audience or channel taxonomy tag."""
-        return _tool_result(lambda: service.create_tag(kind, name), "Tag ready.")
+        return _tool_result(
+            lambda: service.create_tag(kind, name),
+            "Tag ready.",
+            "Attach this tag to a bet, asset, playbook, exposure, or signal.",
+        )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
     def set_hypothesis_tags(
@@ -187,6 +200,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
                 channel_tags=channel_tags,
             ),
             "Hypothesis tags updated.",
+            "Use matching flywheel recommendations before inventing a new channel move.",
         )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
@@ -212,6 +226,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
                 **pivot_fields,
             ),
             "Bet pivoted.",
+            "Define the new buyer, pain, offer, and first marketing action for this hypothesis.",
         )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
@@ -220,6 +235,7 @@ def create_mcp_server(service: BetfolioService) -> FastMCP:
         return _tool_result(
             lambda: service.decide_bet(slug, decision_type, reason),
             "Decision recorded.",
+            "Review the portfolio for the next active bet needing distribution.",
         )
 
     register_playbook_tools(mcp, service, _tool_result)
@@ -454,42 +470,26 @@ def create_app(settings: Settings | None = None) -> Starlette:
     return app
 
 
-def _tool_result(operation: Callable[[], Any], message: str) -> dict[str, Any]:
+def _tool_result(operation: Callable[[], Any], message: str, next_action: str) -> dict[str, Any]:
     try:
         require_mcp_write_scope()
         data = operation()
     except AuthError as exc:
-        return {
-            "ok": False,
-            "error": str(exc),
-            "missing": ["betfolio.write"],
-            "next_action": "Reconnect with write access.",
-        }
+        return with_next_action(
+            {"ok": False, "error": str(exc), "missing": ["betfolio.write"]},
+            "Reconnect with write access.",
+        )
     except ValidationError as exc:
-        return {
-            "ok": False,
-            "error": str(exc),
-            "missing": exc.missing,
-            "next_action": "Fill the missing evidence.",
-        }
+        return with_next_action(
+            {"ok": False, "error": str(exc), "missing": exc.missing},
+            "Fill the missing evidence.",
+        )
     except NotFoundError as exc:
-        return {
-            "ok": False,
-            "error": str(exc),
-            "missing": ["slug"],
-            "next_action": "Check the bet slug.",
-        }
-    return {"ok": True, "message": message, "data": data, "next_action": _next_action(data)}
-
-
-def _next_action(data: Any) -> str:
-    if isinstance(data, dict) and "bet" in data:
-        bet = data["bet"]
-    else:
-        bet = data
-    if isinstance(bet, dict):
-        return bet.get("next_marketing_action") or "Define the next marketing action."
-    return "Open /today and pick the next distribution action."
+        return with_next_action(
+            {"ok": False, "error": str(exc), "missing": ["slug"]},
+            "Check the bet slug.",
+        )
+    return with_next_action({"ok": True, "message": message, "data": data}, next_action)
 
 
 def _with_active_hypothesis(

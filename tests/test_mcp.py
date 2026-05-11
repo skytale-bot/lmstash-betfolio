@@ -7,6 +7,7 @@ from fastmcp import Client
 
 from betfolio.app import _tool_result
 from betfolio.mcp_auth import mcp_scope_context
+from betfolio.mcp_guidance import validate_next_action
 from betfolio.mcp_read_tools import _bet_summary
 
 
@@ -140,6 +141,13 @@ async def test_mcp_read_tools_return_context_and_preserve_privacy(mcp_server):
         asset = await client.call_tool("get_asset", {"asset_slug": "read-tool-asset"})
 
     assert bets.data["ok"] is True
+    assert validate_next_action(bets.data["next_action"])
+    assert validate_next_action(bet.data["next_action"])
+    assert validate_next_action(today.data["next_action"])
+    assert validate_next_action(tags.data["next_action"])
+    assert validate_next_action(playbooks.data["next_action"])
+    assert validate_next_action(assets.data["next_action"])
+    assert validate_next_action(asset.data["next_action"])
     assert bets.data["data"]["bets"][0]["slug"] == "read-tools-mcp"
     assert bets.data["data"]["bets"][0]["next_action"] == "Publish utility"
     assert bet.data["data"]["bet"]["slug"] == "read-tools-mcp"
@@ -274,19 +282,31 @@ async def test_mcp_tools_return_structured_success_and_validation_error(mcp_serv
     assert created.data["ok"] is True
     assert created.data["data"]["bet"]["slug"] == "mcp-bet"
     assert created.data["data"]["active_hypothesis"]["version"] == 1
+    assert created.data["next_action"] == (
+        "Fill audience, pain, price, and one concrete next marketing action."
+    )
     assert blocked.data["ok"] is False
     assert "price_hypothesis" in blocked.data["missing"]
 
 
 def test_mcp_write_tool_result_requires_write_scope_when_oauth_scopes_are_present():
     with mcp_scope_context(("betfolio.read",)):
-        blocked = _tool_result(lambda: {"created": True}, "Created.")
+        blocked = _tool_result(lambda: {"created": True}, "Created.", "Check the created item.")
     with mcp_scope_context(("betfolio.read", "betfolio.write")):
-        allowed = _tool_result(lambda: {"created": True}, "Created.")
+        allowed = _tool_result(lambda: {"created": True}, "Created.", "Check the created item.")
 
     assert blocked["ok"] is False
     assert blocked["missing"] == ["betfolio.write"]
     assert allowed["ok"] is True
+    assert allowed["next_action"] == "Check the created item."
+
+
+def test_mcp_tool_guidance_rejects_missing_or_generic_next_actions():
+    for guide in ["", "Define the next marketing action.", "Retry.", "Check the item"]:
+        with pytest.raises(ValueError):
+            validate_next_action(guide)
+
+    assert validate_next_action("Check the item.") == "Check the item."
 
 
 def test_mcp_bet_summary_hides_unknown_fields_by_default():
@@ -385,6 +405,7 @@ async def test_mcp_logs_build_session_and_resources_include_ratio(mcp_server):
     assert logged.data["ok"] is True
     assert logged.data["data"]["build_session"]["minutes"] == 180
     assert logged.data["data"]["build_marketing_ratio"]["status"] == "warning"
+    assert logged.data["next_action"] == "Log distribution exposure before adding more build time."
     assert invalid.data["ok"] is False
     assert "minutes" in invalid.data["missing"]
     assert today_payload["items"][0]["build_marketing_ratio"]["status"] == "warning"
@@ -536,6 +557,9 @@ async def test_mcp_asset_tools_resources_and_privacy(mcp_server):
 
     assert created.data["ok"] is True
     assert created.data["data"]["slug"] == "reddit-reply"
+    assert created.data["next_action"] == (
+        "Reuse this asset in the next distribution action or link it to a source bet."
+    )
     assert invalid.data["ok"] is False
     assert "kind" in invalid.data["missing"]
     assert list_asset["slug"] == "reddit-reply"
@@ -577,6 +601,9 @@ async def test_mcp_creates_playbook(mcp_server):
 
     assert created.data["ok"] is True
     assert created.data["message"] == "Playbook created."
+    assert created.data["next_action"] == (
+        "Apply this playbook to a matching active bet when tags or evidence line up."
+    )
     assert created.data["data"]["slug"] == "mcp-manual-playbook"
     assert created.data["data"]["steps"] == ["Publish utility", "Ask for payment"]
     assert {tag["slug"] for tag in created.data["data"]["tags"]} == {"founders", "seo"}
@@ -759,6 +786,12 @@ async def test_mcp_recommendations_resource_today_and_actions(mcp_server):
     assert today_payload["items"][0]["recommendations"]
     assert dismissed.data["ok"] is True
     assert applied.data["ok"] is True
+    assert dismissed.data["next_action"] == (
+        "Review remaining recommendations before changing this bet manually."
+    )
+    assert applied.data["next_action"] == (
+        "Turn the applied recommendation into a logged marketing action."
+    )
     assert invalid.data["ok"] is False
     assert "nudge" in invalid.data["missing"]
     assert playbook["key"] not in {nudge["key"] for nudge in after_payload["recommendations"]}

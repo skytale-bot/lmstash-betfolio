@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from fastmcp import FastMCP
 
 from betfolio.domain import BetfolioService
 from betfolio.mcp_auth import MCP_WRITE_ANNOTATIONS, MCP_WRITE_META
-
-ToolResult = Callable[[Callable[[], Any], str], dict[str, Any]]
+from betfolio.mcp_guidance import ToolResult
 
 
 def register_playbook_tools(
@@ -34,6 +32,7 @@ def register_playbook_tools(
                 channel_tags=channel_tags,
             ),
             "Playbook created.",
+            "Apply this playbook to a matching active bet when tags or evidence line up.",
         )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
@@ -62,6 +61,7 @@ def register_playbook_tools(
                 channel_tags=channel_tags,
             ),
             "Win extracted.",
+            "Apply this playbook to a similar active bet before making a new plan.",
         )
 
     @mcp.tool(meta=MCP_WRITE_META, annotations=MCP_WRITE_ANNOTATIONS)
@@ -70,4 +70,5 @@ def register_playbook_tools(
         return tool_result(
             lambda: service.apply_playbook(slug=slug, playbook_slug=playbook_slug, notes=notes),
             "Playbook applied.",
+            "Turn the applied playbook into the bet's next marketing action.",
         )

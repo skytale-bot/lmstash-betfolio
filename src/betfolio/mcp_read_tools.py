@@ -17,6 +17,7 @@ from betfolio.domain_types import (
 )
 from betfolio.errors import NotFoundError, ValidationError
 from betfolio.mcp_auth import MCP_READ_ANNOTATIONS, MCP_READ_META
+from betfolio.mcp_guidance import with_next_action
 
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
@@ -136,13 +137,18 @@ def register_read_tools(mcp: FastMCP, service: BetfolioService) -> None:
             lambda: {
                 "bets": _filtered_bets(service, status=status, stage=stage, tag=tag, limit=limit),
                 "filters": _bet_filters(status=status, stage=stage, tag=tag),
-            }
+            },
+            "Inspect a bet with get_bet before changing evidence.",
         )
 
     @mcp.tool(meta=MCP_READ_META, annotations=MCP_READ_ANNOTATIONS)
     def get_bet(slug: str) -> dict[str, Any]:
         """Get one bet with current evidence and decision context."""
-        return _read_result(lambda: _bet_context(service.bet_context(slug)), not_found_field="slug")
+        return _read_result(
+            lambda: _bet_context(service.bet_context(slug)),
+            "Use this context to log the smallest next exposure, signal, or decision.",
+            not_found_field="slug",
+        )
 
     @mcp.tool(meta=MCP_READ_META, annotations=MCP_READ_ANNOTATIONS)
     def get_today_queue(limit: int | None = None) -> dict[str, Any]:
@@ -150,13 +156,17 @@ def register_read_tools(mcp: FastMCP, service: BetfolioService) -> None:
         return _read_result(
             lambda: {
                 "items": [_today_item(item) for item in service.today()[: _bounded_limit(limit)]]
-            }
+            },
+            "Start with the first queue item and log a distribution action.",
         )
 
     @mcp.tool(meta=MCP_READ_META, annotations=MCP_READ_ANNOTATIONS)
     def list_tags(kind: str = "") -> dict[str, Any]:
         """List reusable audience and channel taxonomy tags."""
-        return _read_result(lambda: {"tags": _serialize_tags_payload(_tags(service, kind))})
+        return _read_result(
+            lambda: {"tags": _serialize_tags_payload(_tags(service, kind))},
+            "Use existing tag slugs to filter bets, assets, playbooks, or flywheel learning.",
+        )
 
     @mcp.tool(meta=MCP_READ_META, annotations=MCP_READ_ANNOTATIONS)
     def list_recommendations(
@@ -178,7 +188,8 @@ def register_read_tools(mcp: FastMCP, service: BetfolioService) -> None:
                     )
                 ],
                 "filters": _flywheel_filters(tag, stage, status, decision, weight),
-            }
+            },
+            "Apply a playbook recommendation or inspect the flywheel before changing a bet.",
         )
 
     @mcp.tool(meta=MCP_READ_META, annotations=MCP_READ_ANNOTATIONS)
@@ -193,7 +204,8 @@ def register_read_tools(mcp: FastMCP, service: BetfolioService) -> None:
         return _read_result(
             lambda: _flywheel(
                 service.flywheel(_flywheel_filters(tag, stage, status, decision, weight))
-            )
+            ),
+            "Reuse matching playbooks or assets before creating a fresh marketing plan.",
         )
 
     @mcp.tool(meta=MCP_READ_META, annotations=MCP_READ_ANNOTATIONS)
@@ -203,7 +215,8 @@ def register_read_tools(mcp: FastMCP, service: BetfolioService) -> None:
             lambda: {
                 "playbooks": _filtered_playbooks(service, tag=tag, limit=limit),
                 "filters": {"tag": _normalize_tag_filter(tag)} if tag is not None else {},
-            }
+            },
+            "Apply a relevant playbook to a matching active bet.",
         )
 
     @mcp.tool(meta=MCP_READ_META, annotations=MCP_READ_ANNOTATIONS)
@@ -225,7 +238,8 @@ def register_read_tools(mcp: FastMCP, service: BetfolioService) -> None:
                 source_bet=source_bet,
                 source_playbook=source_playbook,
                 limit=limit,
-            )
+            ),
+            "Open a relevant asset with get_asset before reusing or editing it.",
         )
 
     @mcp.tool(meta=MCP_READ_META, annotations=MCP_READ_ANNOTATIONS)
@@ -233,31 +247,29 @@ def register_read_tools(mcp: FastMCP, service: BetfolioService) -> None:
         """Get one reusable portfolio asset with full content."""
         return _read_result(
             lambda: _asset(service.get_asset(asset_slug), include_content=True),
+            "Reuse this asset in the next distribution action or update it if stale.",
             not_found_field="asset_slug",
         )
 
 
 def _read_result(
     operation: Callable[[], Any],
+    next_action: str,
     not_found_field: str = "slug",
 ) -> dict[str, Any]:
     try:
         data = operation()
     except ValidationError as exc:
-        return {
-            "ok": False,
-            "error": str(exc),
-            "missing": exc.missing,
-            "next_action": "Adjust the read filters and try again.",
-        }
+        return with_next_action(
+            {"ok": False, "error": str(exc), "missing": exc.missing},
+            "Adjust the read filters and try again.",
+        )
     except NotFoundError as exc:
-        return {
-            "ok": False,
-            "error": str(exc),
-            "missing": [not_found_field],
-            "next_action": f"Check the {not_found_field.replace('_', ' ')}.",
-        }
-    return {"ok": True, "data": data}
+        return with_next_action(
+            {"ok": False, "error": str(exc), "missing": [not_found_field]},
+            f"Check the {not_found_field.replace('_', ' ')}.",
+        )
+    return with_next_action({"ok": True, "data": data}, next_action)
 
 
 def _filtered_bets(
