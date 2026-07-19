@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import secrets
 from dataclasses import dataclass, field
+from ipaddress import ip_address
 from pathlib import Path
 
 
@@ -27,6 +28,11 @@ class Settings:
     allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost", "testserver")
     cors_origins: tuple[str, ...] = ()
     log_level: str = "INFO"
+    trust_mcp_edge_auth: bool = False
+
+    def __post_init__(self) -> None:
+        if self.trust_mcp_edge_auth and not _is_loopback_host(self.host):
+            raise ValueError("BETFOLIO_TRUST_MCP_EDGE_AUTH requires BETFOLIO_HOST to be loopback")
 
     @property
     def mcp_url(self) -> str:
@@ -75,6 +81,7 @@ def load_settings() -> Settings:
         allowed_hosts=_allowed_hosts(host, os.getenv("BETFOLIO_ALLOWED_HOSTS")),
         cors_origins=_csv_tuple(os.getenv("BETFOLIO_CORS_ORIGINS")),
         log_level=os.getenv("BETFOLIO_LOG_LEVEL", "INFO").upper(),
+        trust_mcp_edge_auth=_env_bool("BETFOLIO_TRUST_MCP_EDGE_AUTH", default=False),
     )
 
 
@@ -97,3 +104,12 @@ def _csv_tuple(value: str | None) -> tuple[str, ...]:
     if not value:
         return ()
     return tuple(item.strip() for item in value.split(",") if item.strip())
+
+
+def _is_loopback_host(host: str) -> bool:
+    if host.strip().lower() == "localhost":
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False

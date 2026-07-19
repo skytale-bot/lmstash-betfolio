@@ -26,6 +26,8 @@ Useful runtime settings:
 - `BETFOLIO_TOKEN_SECRET`: stable OAuth access-token signing secret
 - `BETFOLIO_OAUTH_SCOPES`: comma-separated scopes, default `betfolio.read,betfolio.write`
 - `BETFOLIO_LOG_LEVEL`: stdlib log level, default `INFO`
+- `BETFOLIO_TRUST_MCP_EDGE_AUTH`: trust an MCP edge and skip Betfolio bearer verification;
+  accepted only with a loopback `BETFOLIO_HOST`
 
 ## ChatGPT MCP Setup
 
@@ -86,126 +88,25 @@ already knows the `betfolio://` URI:
 5. Verify `betfolio://today` and `create_bet` use only the linked account.
 6. Revoke the refresh token through `/oauth/revoke` or reconnect with a new flow.
 
-## Deployment
+## LMStash Local-Runner Deployment
 
-Betfolio can run as one containerized Python process. The container contract is:
+`.mcpcloud/app.yaml` declares Python 3.12, a frozen `uv` build, the ASGI app,
+Streamable HTTP `/mcp`, and `/healthz`. Import this repository into LMStash, set
+`BETFOLIO_TRUST_MCP_EDGE_AUTH=1`, then deploy with the local runner.
 
-Runbook: [docs/DEPLOYMENT_RUNBOOK.md](docs/DEPLOYMENT_RUNBOOK.md).
-Post-release checks: [docs/POST_RELEASE_TESTING.md](docs/POST_RELEASE_TESTING.md).
+Security boundary:
 
-- command: `betfolio`
-- internal port: `8080`
-- persistent data path: `/data`
-- SQLite path: `BETFOLIO_DB=/data/betfolio.sqlite3`
-- MCP endpoint: `BETFOLIO_MCP_PATH=/mcp`
-- non-dev runtime: `BETFOLIO_DEV=0`
-- bind address: `BETFOLIO_HOST=0.0.0.0`
-- trusted hosts: `BETFOLIO_ALLOWED_HOSTS=<public-host>`
-- optional MCP browser clients: `BETFOLIO_CORS_ORIGINS=<origin-list>`
-- stable CSRF secret: `BETFOLIO_CSRF_SECRET=<random-secret>`
-- stable session secret: `BETFOLIO_SESSION_SECRET=<random-secret>`
-- stable OAuth token secret: `BETFOLIO_TOKEN_SECRET=<random-secret>`
-- public HTTPS origin: `BETFOLIO_PUBLIC_BASE_URL=https://<host>`
-- clean auth rollout: deploy with a fresh SQLite volume or migrate data before startup
+- LMStash authenticates the public MCP edge.
+- Betfolio skips its second bearer-token check only when
+  `BETFOLIO_TRUST_MCP_EDGE_AUTH` is explicitly enabled.
+- That mode refuses a non-loopback `BETFOLIO_HOST`; the LMStash local runner also
+  starts the ASGI upstream on `127.0.0.1`. Do not override the ASGI bind separately.
+- Without the flag, Betfolio's OAuth bearer-token behavior is unchanged.
 
-Local container smoke test:
-
-```bash
-docker build -t betfolio:local .
-docker run --rm -p 8080:8080 \
-  -e BETFOLIO_ALLOWED_HOSTS=127.0.0.1,localhost \
-  -e BETFOLIO_CSRF_SECRET=local-dev-secret \
-  -v betfolio-local-data:/data \
-  betfolio:local
-```
-
-Then verify:
-
-```bash
-curl -fsS http://127.0.0.1:8080/healthz
-curl -fsS http://127.0.0.1:8080/today >/dev/null
-```
-
-### Fly.io Test Environment
-
-`fly.toml` is configured as a single-Machine test deployment with one mounted
-SQLite volume at `/data`. The test target keeps one Machine running because MCP
-Streamable HTTP sessions live in process memory. Before deploying, choose an app
-name and region:
-
-```bash
-fly apps create <app-name>
-fly volumes create betfolio_data --app <app-name> --region <region> --size 1
-```
-
-Update `fly.toml` or deploy with `-a <app-name>`. Make sure both
-`BETFOLIO_ALLOWED_HOSTS` and the health check `Host` header match the public
-host, usually `<app-name>.fly.dev`. Set `BETFOLIO_PUBLIC_BASE_URL` to the HTTPS
-origin, for example `https://<app-name>.fly.dev`.
-
-Set stable CSRF, session, and OAuth token secrets:
-
-```bash
-fly secrets set --app <app-name> \
-  BETFOLIO_CSRF_SECRET="$(openssl rand -hex 32)" \
-  BETFOLIO_SESSION_SECRET="$(openssl rand -hex 32)" \
-  BETFOLIO_TOKEN_SECRET="$(openssl rand -hex 32)"
-```
-
-If this deployment already has pre-auth SQLite data, use a fresh volume for the
-auth rollout or migrate the data before startup. The app refuses incompatible
-pre-auth databases instead of mutating them at boot.
-
-Deploy:
-
-```bash
-fly deploy --app <app-name>
-```
-
-Verify:
-
-```bash
-fly checks list --app <app-name>
-fly logs --app <app-name>
-curl -fsS https://<app-name>.fly.dev/healthz
-curl -fsS -I https://<app-name>.fly.dev/today
-```
-
-Use `https://<app-name>.fly.dev/mcp` for ChatGPT connector testing after
-registering through the web UI and opening `/chatgpt/connect`.
-For MCP Inspector, keep `BETFOLIO_CORS_ORIGINS` limited to the local Inspector
-origins you use, for example `http://localhost:6274,http://127.0.0.1:6274`.
-If you enable Fly autostop later, reconnect Inspector after every Machine
-restart so it gets a fresh MCP session ID.
-
-Important boundaries:
-
-- This Fly target is for controlled testing. Betfolio now has first-party web
-  sessions and OAuth bearer-token MCP auth, but the OAuth server is intentionally
-  minimal and first-party.
-- Keep secrets stable across restarts. Rotating `BETFOLIO_TOKEN_SECRET` revokes
-  outstanding access tokens; rotating `BETFOLIO_SESSION_SECRET` may require web
-  users to log in again.
-- Do not scale this Fly app above one Machine while SQLite uses a single local
-  Fly Volume. This is not a multi-writer or high-availability database setup.
-- For rollback, redeploy the previous image or commit. Preserve test data by
-  keeping or snapshotting the Fly Volume before destroying the app.
-- For cleanup, check both app and volume resources; deleting a Fly app does not
-  necessarily delete persistent data you may want to keep or remove separately.
-
-### Future Docker Compose Target
-
-Docker Compose should reuse the same image contract instead of introducing a
-second runtime path:
-
-- one web service built from `Dockerfile`
-- port mapping to container `8080`
-- a named volume mounted at `/data`
-- the same `BETFOLIO_*` environment variables
-- no horizontal scaling until persistence moves beyond single-writer SQLite
-
-This change intentionally does not add `docker-compose.yml`; it keeps the image
-and environment contract ready for that target.
+Persistence boundary: the local runner writes SQLite state inside its managed
+checkout by default. Runtime-local files are temporary, runner-local, and not a
+durable or portable data store. Re-importing, deleting the checkout, or moving to
+another runner can lose that state. Use this proof with disposable example data.
 
 ## Pivot Workflow
 

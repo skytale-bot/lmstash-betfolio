@@ -1,0 +1,15 @@
+runtime: python
+python: "3.12"
+build:
+  package_manager: uv
+  frozen_lockfile: true
+app:
+  entrypoint: betfolio.main:app
+  protocol: asgi
+mcp:
+  path: /mcp
+  transport: streamable-http
+health:
+  path: /healthz
+env:
+  - BETFOLIO_TRUST_MCP_EDGE_AUTH

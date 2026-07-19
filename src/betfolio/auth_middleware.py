@@ -50,6 +50,11 @@ class BetfolioAuthMiddleware(BaseHTTPMiddleware):
     ) -> Response:
         if request.method == "OPTIONS":
             return await call_next(request)
+        if self.settings.trust_mcp_edge_auth:
+            request.state.user = None
+            request.state.oauth_scopes = self.settings.oauth_scopes
+            with user_context(None), mcp_scope_context(self.settings.oauth_scopes):
+                return await call_next(request)
         header = request.headers.get("authorization", "")
         scheme, _, token = header.partition(" ")
         if scheme.lower() != "bearer" or not token:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from starlette.testclient import TestClient
 
 from betfolio.app import create_app
@@ -94,6 +95,38 @@ def test_settings_dev_mode_default_is_false(tmp_path: Path) -> None:
     settings = Settings(database_path=tmp_path / "betfolio.sqlite3")
 
     assert settings.dev_mode is False
+
+
+def test_trusted_edge_auth_accepts_loopback_and_refuses_public_bind(tmp_path: Path) -> None:
+    settings = Settings(
+        database_path=tmp_path / "betfolio.sqlite3",
+        trust_mcp_edge_auth=True,
+    )
+    app = create_app(settings)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/mcp",
+            headers={"Accept": "application/json, text/event-stream"},
+            json={
+                "jsonrpc": "2.0",
+                "id": "initialize",
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "1"},
+                },
+            },
+        )
+
+    assert response.status_code == 200
+    with pytest.raises(ValueError, match="requires BETFOLIO_HOST to be loopback"):
+        Settings(
+            database_path=tmp_path / "unsafe.sqlite3",
+            host="0.0.0.0",  # noqa: S104
+            trust_mcp_edge_auth=True,
+        )
 
 
 def test_sqlite_uses_wal_and_normal_synchronous(tmp_path: Path) -> None:
