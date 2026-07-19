@@ -56,7 +56,7 @@ class CsrfTestClient(TestClient):
             follow_redirects=False,
         )
 
-    def post(self, url: str, *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+    def post(self, url: str, *args: Any, **kwargs: Any) -> Any:
         if "json" in kwargs:
             return super().post(url, *args, **kwargs)
         data = kwargs.get("data")
