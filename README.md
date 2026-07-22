@@ -103,6 +103,9 @@ At runtime:
 - `LMSTASH_PUBLIC_URL` is the canonical public MCP resource URL.
 - `LMSTASH_ORIGIN_TOKEN` authenticates gateway traffic through
   `X-LMStash-Origin-Token`; missing or incorrect values receive a generic `401`.
+- After verifying that token, Betfolio accepts only a nonempty, space-delimited
+  `X-LMStash-OAuth-Scopes` header containing declared `betfolio.read` and
+  `betfolio.write` grants; invalid values receive a generic `401`.
 - `/healthz` stays unauthenticated and returns only `ok`.
 - SQLite defaults to `/data/betfolio.sqlite3`.
 

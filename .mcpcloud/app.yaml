@@ -9,6 +9,10 @@ app:
 mcp:
   path: /mcp
   transport: streamable-http
+oauth:
+  scopes:
+    - betfolio.read
+    - betfolio.write
 health:
   path: /healthz
 storage:

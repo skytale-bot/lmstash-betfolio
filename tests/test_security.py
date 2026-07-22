@@ -106,7 +106,11 @@ def test_lmstash_origin_token_protects_mcp_and_not_health(tmp_path: Path) -> Non
     headers = {"Accept": "application/json, text/event-stream"}
 
     with TestClient(app) as client:
-        missing = client.post("/mcp", headers=headers, json=initialize)
+        missing = client.post(
+            "/mcp",
+            headers={**headers, "X-LMStash-OAuth-Scopes": "betfolio.read betfolio.write"},
+            json=initialize,
+        )
         wrong = client.post(
             "/mcp",
             headers={**headers, "X-LMStash-Origin-Token": "B" * 43},
@@ -119,7 +123,11 @@ def test_lmstash_origin_token_protects_mcp_and_not_health(tmp_path: Path) -> Non
         )
         correct = client.post(
             "/mcp",
-            headers={**headers, "X-LMStash-Origin-Token": token},
+            headers={
+                **headers,
+                "X-LMStash-Origin-Token": token,
+                "X-LMStash-OAuth-Scopes": "betfolio.read betfolio.write",
+            },
             json=initialize,
         )
         health = client.get("/healthz")
@@ -134,6 +142,127 @@ def test_lmstash_origin_token_protects_mcp_and_not_health(tmp_path: Path) -> Non
     assert correct.headers["mcp-session-id"]
     assert health.status_code == 200
     assert health.text == "ok"
+
+
+def test_lmstash_scope_header_requires_verified_declared_scopes(tmp_path: Path) -> None:
+    token = "A" * 43
+    app = create_app(Settings(database_path=tmp_path / "betfolio.sqlite3", origin_token=token))
+    initialize = {
+        "jsonrpc": "2.0",
+        "id": "initialize",
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
+    headers = {"Accept": "application/json, text/event-stream"}
+
+    with TestClient(app) as client:
+        missing = client.post(
+            "/mcp",
+            headers={**headers, "X-LMStash-Origin-Token": token},
+            json=initialize,
+        )
+        malformed = client.post(
+            "/mcp",
+            headers={
+                **headers,
+                "X-LMStash-Origin-Token": token,
+                "X-LMStash-OAuth-Scopes": "betfolio.read,betfolio.write",
+            },
+            json=initialize,
+        )
+        undeclared = client.post(
+            "/mcp",
+            headers={
+                **headers,
+                "X-LMStash-Origin-Token": token,
+                "X-LMStash-OAuth-Scopes": "betfolio.read other.write",
+            },
+            json=initialize,
+        )
+        read_only = client.post(
+            "/mcp",
+            headers={
+                **headers,
+                "X-LMStash-Origin-Token": token,
+                "X-LMStash-OAuth-Scopes": "betfolio.read",
+            },
+            json=initialize,
+        )
+        read_write = client.post(
+            "/mcp",
+            headers={
+                **headers,
+                "X-LMStash-Origin-Token": token,
+                "X-LMStash-OAuth-Scopes": "betfolio.read betfolio.write",
+            },
+            json=initialize,
+        )
+        read_only_write = client.post(
+            "/mcp",
+            headers={
+                **headers,
+                "mcp-session-id": read_only.headers["mcp-session-id"],
+                "X-LMStash-Origin-Token": token,
+                "X-LMStash-OAuth-Scopes": "betfolio.read",
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": "read-only-write",
+                "method": "tools/call",
+                "params": {"name": "create_bet", "arguments": {"name": "Read only"}},
+            },
+        )
+        read_write_write = client.post(
+            "/mcp",
+            headers={
+                **headers,
+                "mcp-session-id": read_write.headers["mcp-session-id"],
+                "X-LMStash-Origin-Token": token,
+                "X-LMStash-OAuth-Scopes": "betfolio.read betfolio.write",
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": "read-write-write",
+                "method": "tools/call",
+                "params": {"name": "create_bet", "arguments": {"name": "Read write"}},
+            },
+        )
+
+    assert missing.status_code == malformed.status_code == undeclared.status_code == 401
+    assert read_only.status_code == read_write.status_code == 200
+    assert '"missing":["betfolio.write"]' in read_only_write.text
+    assert '"missing":["user"]' in read_write_write.text
+
+
+def test_untrusted_scope_header_does_not_replace_local_oauth(tmp_path: Path) -> None:
+    app = create_app(Settings(database_path=tmp_path / "betfolio.sqlite3"))
+    initialize = {
+        "jsonrpc": "2.0",
+        "id": "initialize",
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/mcp",
+            headers={
+                "Accept": "application/json, text/event-stream",
+                "X-LMStash-OAuth-Scopes": "betfolio.read betfolio.write",
+            },
+            json=initialize,
+        )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"].startswith("Bearer ")
 
 
 def test_load_settings_uses_lmstash_runtime_contract(monkeypatch) -> None:

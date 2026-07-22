@@ -75,10 +75,15 @@ class BetfolioAuthMiddleware(BaseHTTPMiddleware):
     ) -> Response:
         if request.method == "OPTIONS":
             return await call_next(request)
-        if (
-            getattr(request.state, "lmstash_origin_authenticated", False)
-            or self.settings.trust_mcp_edge_auth
-        ):
+        if getattr(request.state, "lmstash_origin_authenticated", False):
+            scopes = _lmstash_oauth_scopes(request, self.settings)
+            if scopes is None:
+                return Response(status_code=401)
+            request.state.user = None
+            request.state.oauth_scopes = scopes
+            with user_context(None), mcp_scope_context(scopes):
+                return await call_next(request)
+        if self.settings.trust_mcp_edge_auth:
             request.state.user = None
             request.state.oauth_scopes = self.settings.oauth_scopes
             with user_context(None), mcp_scope_context(self.settings.oauth_scopes):
@@ -142,3 +147,16 @@ class BetfolioAuthMiddleware(BaseHTTPMiddleware):
 def _is_mcp_path(path: str, settings: Settings) -> bool:
     mcp_path = settings.mcp_path.rstrip("/") or "/"
     return path == mcp_path or path.startswith(f"{mcp_path}/")
+
+
+def _lmstash_oauth_scopes(request: Request, settings: Settings) -> tuple[str, ...] | None:
+    header = request.headers.get("x-lmstash-oauth-scopes", "")
+    scopes = tuple(header.split(" "))
+    if (
+        not header
+        or any(not scope for scope in scopes)
+        or len(set(scopes)) != len(scopes)
+        or any(scope not in settings.oauth_scopes for scope in scopes)
+    ):
+        return None
+    return scopes

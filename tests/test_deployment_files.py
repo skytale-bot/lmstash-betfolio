@@ -25,6 +25,7 @@ def test_lmstash_config_and_no_fly_config() -> None:
     assert "protocol: asgi" in config
     assert "path: /mcp" in config
     assert "transport: streamable-http" in config
+    assert "oauth:\n  scopes:\n    - betfolio.read\n    - betfolio.write" in config
     assert "path: /healthz" in config
     assert "storage:\n  - name: data\n    mount_path: /data\n    size_gb: 1" in config
     assert "fly" not in config.lower()
