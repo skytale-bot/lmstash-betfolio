@@ -443,13 +443,19 @@ def test_mcp_cors_preflight_works_with_origin_token(tmp_path: Path) -> None:
             headers={
                 "Origin": "http://localhost:6274",
                 "Access-Control-Request-Method": "POST",
-                "Access-Control-Request-Headers": "content-type,x-lmstash-origin-token",
+                "Access-Control-Request-Headers": (
+                    "content-type,x-lmstash-origin-token,x-lmstash-oauth-scopes"
+                ),
             },
         )
         missing = client.post("/mcp", headers=headers, json=initialize)
         correct = client.post(
             "/mcp",
-            headers={**headers, "X-LMStash-Origin-Token": token},
+            headers={
+                **headers,
+                "X-LMStash-Origin-Token": token,
+                "X-LMStash-OAuth-Scopes": "betfolio.read betfolio.write",
+            },
             json=initialize,
         )
 
